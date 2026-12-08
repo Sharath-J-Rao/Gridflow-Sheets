@@ -282,6 +282,13 @@ function dispatchPostAction_(state, currentUser, action, payload) {
     case 'deletePermission':
       return handleDeletePermission_(state, currentUser, payload);
 
+    case 'createTeam':
+      return handleCreateTeam_(state, currentUser, payload);
+    case 'updateTeam':
+      return handleUpdateTeam_(state, currentUser, payload);
+    case 'deleteTeam':
+      return handleDeleteTeam_(state, currentUser, payload);
+
     case 'startTimer':
       return handleStartTimer_(state, currentUser, payload);
     case 'stopTimer':

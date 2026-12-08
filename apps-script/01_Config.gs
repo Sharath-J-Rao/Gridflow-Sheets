@@ -22,17 +22,19 @@ var SHEET_SCHEMAS = {
   Subtasks: ['id', 'taskId', 'title', 'status', 'completed', 'assigneeId', 'priority', 'dueDate', 'order', 'createdAt'],
   Checklists: ['id', 'taskId', 'title', 'completed', 'order'],
   Comments: ['id', 'taskId', 'userId', 'content', 'createdAt'],
-  Permissions: ['id', 'entityType', 'entityId', 'userId', 'accessLevel', 'grantedBy', 'createdAt'],
+  Permissions: ['id', 'entityType', 'entityId', 'userId', 'accessLevel', 'grantedBy', 'createdAt', 'teamId'],
   ActivityLog: ['id', 'taskId', 'userId', 'action', 'details', 'createdAt'],
   TimeLogs: ['id', 'taskId', 'userId', 'startTime', 'endTime', 'durationSeconds', 'note', 'isRunning', 'createdAt'],
   Attachments: ['id', 'taskId', 'name', 'url', 'mimeType', 'sizeLabel', 'uploadedBy', 'createdAt'],
-  Dependencies: ['id', 'taskId', 'relatedTaskId', 'type', 'createdBy', 'createdAt']
+  Dependencies: ['id', 'taskId', 'relatedTaskId', 'type', 'createdBy', 'createdAt'],
+  Teams: ['id', 'name', 'description', 'color', 'memberIds', 'creatorId', 'createdAt']
 };
 
 var JSON_FIELDS = {
   Workspaces: ['columns'],
   Spaces: ['statuses'],
-  Tasks: ['assigneeIds', 'tags', 'customFields']
+  Tasks: ['assigneeIds', 'tags', 'customFields'],
+  Teams: ['memberIds']
 };
 
 var DEFAULT_COLUMNS = [

@@ -774,15 +774,16 @@ export function useWorkspace() {
     upsertPermission: (
       entityType: EntityType,
       entityId: string,
-      targetUserId: string,
+      targetKey: string,
       accessLevel: AccessLevel
     ) =>
       runMutation(async () => {
         const realId = await resolveEntityId(entityId);
+        const isTeam = targetKey.startsWith('team:');
         await api.upsertPermission(uid, {
           entityType,
           entityId: realId,
-          userId: targetUserId,
+          ...(isTeam ? { teamId: targetKey.slice(5) } : { userId: targetKey }),
           accessLevel,
         });
       }, 'Permission updated'),
@@ -1170,6 +1171,25 @@ export function useWorkspace() {
       runMutation(async () => {
         await api.updateUserRole(uid, targetId, role);
       }, 'Role updated'),
+
+    // Teams (User Groups)
+    createTeam: (payload: { name: string; description?: string; color?: string; memberIds: string[] }) =>
+      runMutation(async () => {
+        await api.createTeam(uid, payload);
+      }, 'Team created'),
+
+    updateTeam: (
+      teamId: string,
+      payload: { name?: string; description?: string; color?: string; memberIds?: string[] }
+    ) =>
+      runMutation(async () => {
+        await api.updateTeam(uid, teamId, payload);
+      }, 'Team updated'),
+
+    deleteTeam: (teamId: string) =>
+      runMutation(async () => {
+        await api.deleteTeam(uid, teamId);
+      }, 'Team deleted'),
   };
 
   return {

@@ -139,11 +139,22 @@ export interface Task {
   updatedAt: string;
 }
 
+export interface Team {
+  id: string;
+  name: string;
+  description?: string;
+  color: string;
+  memberIds: string[];
+  creatorId: string;
+  createdAt: string;
+}
+
 export interface PermissionEntry {
   id: string;
   entityType: EntityType;
   entityId: string;
   userId: string;
+  teamId?: string;
   accessLevel: AccessLevel;
   grantedBy: string;
   createdAt: string;
@@ -201,6 +212,7 @@ export interface AppConfig {
 export interface BootstrapPayload {
   currentUser: User;
   users: User[];
+  teams?: Team[];
   workspace: Workspace;
   spaces: Space[];
   folders: Folder[];

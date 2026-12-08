@@ -84,14 +84,38 @@ function findById_(arr, id) {
   return null;
 }
 
-function getExplicitPerm_(state, entityType, entityId, userId) {
-  for (var i = 0; i < state.permissions.length; i++) {
-    var p = state.permissions[i];
-    if (p.entityType === entityType && p.entityId === entityId && p.userId === userId) {
-      return p.accessLevel;
+function getUserTeamIds_(state, userId) {
+  var map = {};
+  var teams = state.teams || [];
+  for (var i = 0; i < teams.length; i++) {
+    var t = teams[i];
+    if (Array.isArray(t.memberIds) && t.memberIds.indexOf(userId) !== -1) {
+      map[t.id] = true;
     }
   }
-  return null;
+  return map;
+}
+
+function getExplicitPerm_(state, entityType, entityId, userId) {
+  var bestTeamPerm = null;
+  var teamIds = null;
+  for (var i = 0; i < state.permissions.length; i++) {
+    var p = state.permissions[i];
+    if (p.entityType !== entityType || p.entityId !== entityId) continue;
+    // Direct user override takes precedence at this entity level
+    if (p.userId && p.userId === userId) {
+      return p.accessLevel;
+    }
+    if (p.teamId) {
+      if (!teamIds) teamIds = getUserTeamIds_(state, userId);
+      if (teamIds[p.teamId]) {
+        if (!bestTeamPerm || (ACCESS_RANK[p.accessLevel] || 0) > (ACCESS_RANK[bestTeamPerm] || 0)) {
+          bestTeamPerm = p.accessLevel;
+        }
+      }
+    }
+  }
+  return bestTeamPerm;
 }
 
 function hasAnyAccess_(actual, required) {
@@ -359,6 +383,7 @@ function buildBootstrapPayload_(state, currentUser) {
   return {
     currentUser: currentUser,
     users: state.users,
+    teams: state.teams || [],
     workspace: ws,
     spaces: visibleSpaces,
     folders: visibleFolders,

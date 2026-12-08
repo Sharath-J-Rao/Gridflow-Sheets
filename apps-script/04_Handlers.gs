@@ -621,7 +621,8 @@ function handleDeleteComment_(state, currentUser, payload) {
 function handleUpsertPermission_(state, currentUser, payload) {
   var entityType = payload.entityType;
   var entityId = payload.entityId;
-  var targetUserId = payload.userId;
+  var targetUserId = payload.userId || '';
+  var targetTeamId = payload.teamId || '';
   var accessLevel = payload.accessLevel;
 
   if (['space', 'folder', 'list', 'task'].indexOf(entityType) === -1) {
@@ -630,8 +631,14 @@ function handleUpsertPermission_(state, currentUser, payload) {
   if (['full_edit', 'edit', 'comment', 'view_only'].indexOf(accessLevel) === -1) {
     throw createHttpError_('Invalid accessLevel', 400);
   }
-  if (!findById_(state.users, targetUserId)) {
+  if (!targetUserId && !targetTeamId) {
+    throw createHttpError_('userId or teamId is required', 400);
+  }
+  if (targetUserId && !findById_(state.users, targetUserId)) {
     throw createHttpError_('Target user not found', 404);
+  }
+  if (targetTeamId && !findById_(state.teams || [], targetTeamId)) {
+    throw createHttpError_('Target team not found', 404);
   }
 
   requireAccess_(state, currentUser, entityType, entityId, 'full_edit', 'managing permissions');
@@ -639,7 +646,10 @@ function handleUpsertPermission_(state, currentUser, payload) {
   var existing = null;
   for (var i = 0; i < state.permissions.length; i++) {
     var p = state.permissions[i];
-    if (p.entityType === entityType && p.entityId === entityId && p.userId === targetUserId) {
+    var matchesTarget = targetTeamId
+      ? (p.teamId === targetTeamId)
+      : (p.userId === targetUserId && !p.teamId);
+    if (p.entityType === entityType && p.entityId === entityId && matchesTarget) {
       existing = p;
       break;
     }
@@ -657,12 +667,62 @@ function handleUpsertPermission_(state, currentUser, payload) {
     entityType: entityType,
     entityId: entityId,
     userId: targetUserId,
+    teamId: targetTeamId || undefined,
     accessLevel: accessLevel,
     grantedBy: currentUser.id,
     createdAt: nowIso_()
   };
   appendRowObj_('Permissions', perm);
   return { permission: perm };
+}
+
+function handleCreateTeam_(state, currentUser, payload) {
+  if (currentUser.workspaceRole !== 'owner' && currentUser.workspaceRole !== 'admin') {
+    throw createHttpError_('Forbidden: only Workspace Owner or Admin can create teams', 403);
+  }
+  var name = String(payload.name || '').trim();
+  if (!name) throw createHttpError_('Team name is required', 400);
+
+  var team = {
+    id: 'team-' + Utilities.getUuid().slice(0, 8),
+    name: name,
+    description: String(payload.description || '').trim(),
+    color: String(payload.color || '#7B68EE'),
+    memberIds: Array.isArray(payload.memberIds) ? payload.memberIds : [],
+    creatorId: currentUser.id,
+    createdAt: nowIso_()
+  };
+  appendRowObj_('Teams', team);
+  return { team: team };
+}
+
+function handleUpdateTeam_(state, currentUser, payload) {
+  if (currentUser.workspaceRole !== 'owner' && currentUser.workspaceRole !== 'admin') {
+    throw createHttpError_('Forbidden: only Workspace Owner or Admin can update teams', 403);
+  }
+  var team = findById_(state.teams || [], payload.id);
+  if (!team) throw createHttpError_('Team not found', 404);
+
+  if (payload.name !== undefined) team.name = String(payload.name).trim() || team.name;
+  if (payload.description !== undefined) team.description = String(payload.description || '').trim();
+  if (payload.color !== undefined) team.color = String(payload.color);
+  if (payload.memberIds !== undefined) {
+    team.memberIds = Array.isArray(payload.memberIds) ? payload.memberIds : [];
+  }
+  updateRowObj_('Teams', team.id, team);
+  return { team: team };
+}
+
+function handleDeleteTeam_(state, currentUser, payload) {
+  if (currentUser.workspaceRole !== 'owner' && currentUser.workspaceRole !== 'admin') {
+    throw createHttpError_('Forbidden: only Workspace Owner or Admin can delete teams', 403);
+  }
+  var team = findById_(state.teams || [], payload.id);
+  if (!team) throw createHttpError_('Team not found', 404);
+
+  deleteRowsWhere_('Teams', function (t) { return t.id === team.id; });
+  deleteRowsWhere_('Permissions', function (p) { return p.teamId === team.id; });
+  return { deletedId: team.id };
 }
 
 function handleDeletePermission_(state, currentUser, payload) {

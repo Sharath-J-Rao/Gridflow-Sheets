@@ -20,6 +20,7 @@ export interface FilterState {
   groupBy: GroupBy;
   quickFilter?: QuickFilter;
   statusFilter?: string; // 'all' | status name
+  teamFilter?: string; // 'all' | teamId
 }
 
 export type DirectConnectionConfig = {

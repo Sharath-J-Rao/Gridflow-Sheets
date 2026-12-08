@@ -79,11 +79,22 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               onChange={(e) => setSelectedUserId(e.target.value)}
               className="form-input"
             >
-              {data.users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name} ({roleLabel(u.workspaceRole)})
-                </option>
-              ))}
+              <optgroup label="Users">
+                {data.users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({roleLabel(u.workspaceRole)})
+                  </option>
+                ))}
+              </optgroup>
+              {(data.teams || []).length > 0 && (
+                <optgroup label="User Groups / Teams">
+                  {(data.teams || []).map((t) => (
+                    <option key={t.id} value={`team:${t.id}`}>
+                      Team: {t.name} ({t.memberIds.length} members)
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
 
             <select
@@ -115,16 +126,33 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               </div>
             ) : (
               entityPerms.map((perm) => {
-                const user = data.users.find((u) => u.id === perm.userId);
-                if (!user) return null;
+                const team = perm.teamId
+                  ? (data.teams || []).find((t) => t.id === perm.teamId)
+                  : undefined;
+                const user = !perm.teamId
+                  ? data.users.find((u) => u.id === perm.userId)
+                  : undefined;
+                if (!user && !team) return null;
+                const targetKey = team ? `team:${team.id}` : user!.id;
                 return (
                   <div key={perm.id} className="perm-row">
                     <div className="perm-user">
-                      <Avatar user={user} size="sm" />
+                      {team ? (
+                        <span
+                          className="team-badge-dot"
+                          style={{ backgroundColor: team.color || '#7B68EE' }}
+                        />
+                      ) : (
+                        <Avatar user={user!} size="sm" />
+                      )}
                       <div>
-                        <div className="perm-user-name">{user.name}</div>
+                        <div className="perm-user-name">
+                          {team ? `Team: ${team.name}` : user!.name}
+                        </div>
                         <div className="perm-user-email">
-                          {user.email} · {roleLabel(user.workspaceRole)}
+                          {team
+                            ? `${team.memberIds.length} members · User Group`
+                            : `${user!.email} · ${roleLabel(user!.workspaceRole)}`}
                         </div>
                       </div>
                     </div>
@@ -133,7 +161,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                         className="filter-select"
                         value={perm.accessLevel}
                         onChange={(e) =>
-                          onUpsertPermission(user.id, e.target.value as AccessLevel)
+                          onUpsertPermission(targetKey, e.target.value as AccessLevel)
                         }
                       >
                         <option value="full_edit">Full Edit</option>

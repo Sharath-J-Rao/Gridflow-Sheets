@@ -34,6 +34,7 @@ interface SidebarProps {
   onSelect: (sel: NavSelection) => void;
   onSwitchUser: (userId: string) => void;
   onOpenMembers: () => void;
+  onOpenTeams: () => void;
   onOpenCreateSpace: () => void;
   onOpenCreateFolder: (spaceId: string) => void;
   onOpenCreateList: (spaceId: string, folderId: string | null) => void;
@@ -53,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelect,
   onSwitchUser,
   onOpenMembers,
+  onOpenTeams,
   onOpenCreateSpace,
   onOpenCreateFolder,
   onOpenCreateList,
@@ -390,6 +392,54 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           );
         })}
+      </div>
+
+      {/* USER GROUPS / TEAMS */}
+      <div className="sidebar-spaces-header">
+        <span>USER GROUPS</span>
+        <button
+          type="button"
+          className="sidebar-add-pill"
+          onClick={onOpenTeams}
+          title="Create or manage user groups / teams"
+        >
+          + Group
+        </button>
+      </div>
+      <div className="sidebar-section">
+        {(data.teams || []).length === 0 ? (
+          <div className="muted-text" style={{ padding: '4px 10px', fontSize: 11.5 }}>
+            No groups yet
+          </div>
+        ) : (
+          (data.teams || []).map((t) => {
+            const isActive = filters.teamFilter === t.id;
+            const memSet = new Set(t.memberIds);
+            const tCount = data.tasks.filter((task) =>
+              task.assigneeIds.some((id) => memSet.has(id))
+            ).length;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className={`nav-item ${isActive ? 'active' : ''}`}
+                onClick={() =>
+                  onChangeFilters({
+                    ...filters,
+                    teamFilter: isActive ? 'all' : t.id,
+                  })
+                }
+              >
+                <span
+                  className="status-dot"
+                  style={{ backgroundColor: t.color || '#7B68EE' }}
+                />
+                <span>{t.name}</span>
+                <span className="nav-count">{tCount}</span>
+              </button>
+            );
+          })
+        )}
       </div>
 
       {/* TEAM */}

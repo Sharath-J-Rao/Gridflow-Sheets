@@ -362,13 +362,34 @@ export const api = {
     await callAction('deleteComment', userId, { id: commentId });
   },
 
+  // Teams (User Groups)
+  async createTeam(
+    userId: string,
+    payload: { name: string; description?: string; color?: string; memberIds: string[] }
+  ): Promise<{ team: import('../types').Team }> {
+    return callAction('createTeam', userId, payload);
+  },
+
+  async updateTeam(
+    userId: string,
+    teamId: string,
+    payload: { name?: string; description?: string; color?: string; memberIds?: string[] }
+  ): Promise<{ team: import('../types').Team }> {
+    return callAction('updateTeam', userId, { id: teamId, ...payload });
+  },
+
+  async deleteTeam(userId: string, teamId: string): Promise<void> {
+    await callAction('deleteTeam', userId, { id: teamId });
+  },
+
   // Permissions
   async upsertPermission(
     userId: string,
     payload: {
       entityType: EntityType;
       entityId: string;
-      userId: string;
+      userId?: string;
+      teamId?: string;
       accessLevel: AccessLevel;
     }
   ): Promise<PermissionEntry> {

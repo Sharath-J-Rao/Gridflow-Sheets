@@ -74,7 +74,8 @@ function loadState_() {
     activities: 'ActivityLog',
     timeLogs: 'TimeLogs',
     attachments: 'Attachments',
-    dependencies: 'Dependencies'
+    dependencies: 'Dependencies',
+    teams: 'Teams'
   };
 
   var cachedByKey = {};
@@ -123,7 +124,8 @@ function loadStateForAction_(action) {
     activities: [],
     timeLogs: [],
     attachments: [],
-    dependencies: []
+    dependencies: [],
+    teams: readTable_(ss, 'Teams')
   };
 
   if (action === 'updateColumns' || action === 'createSpace') {

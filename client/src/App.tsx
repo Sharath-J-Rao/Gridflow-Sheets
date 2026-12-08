@@ -68,6 +68,7 @@ export const App: React.FC = () => {
     groupBy: 'status',
     quickFilter: 'none',
     statusFilter: 'all',
+    teamFilter: 'all',
   });
 
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -77,6 +78,7 @@ export const App: React.FC = () => {
     name: string;
   } | null>(null);
   const [membersOpen, setMembersOpen] = useState(false);
+  const [membersTab, setMembersTab] = useState<'members' | 'teams'>('members');
   const [backendModalOpen, setBackendModalOpen] = useState(false);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [columnsModalOpen, setColumnsModalOpen] = useState(false);
@@ -175,6 +177,14 @@ export const App: React.FC = () => {
     if (filters.statusFilter && filters.statusFilter !== 'all') {
       const targetStatus = filters.statusFilter.toUpperCase();
       list = list.filter((t) => t.status.toUpperCase() === targetStatus);
+    }
+
+    if (filters.teamFilter && filters.teamFilter !== 'all') {
+      const team = (data.teams || []).find((tm) => tm.id === filters.teamFilter);
+      if (team) {
+        const memSet = new Set(team.memberIds);
+        list = list.filter((t) => t.assigneeIds.some((id) => memSet.has(id)));
+      }
     }
 
     if (filters.assigneeId === 'unassigned') {
@@ -319,6 +329,12 @@ export const App: React.FC = () => {
         }}
         onSwitchUser={handleSwitchUser}
         onOpenMembers={() => {
+          setMembersTab('members');
+          setMembersOpen(true);
+          setMobileSidebarOpen(false);
+        }}
+        onOpenTeams={() => {
+          setMembersTab('teams');
           setMembersOpen(true);
           setMobileSidebarOpen(false);
         }}
@@ -525,9 +541,13 @@ export const App: React.FC = () => {
       {membersOpen && (
         <MembersModal
           data={data}
+          initialTab={membersTab}
           onClose={() => setMembersOpen(false)}
           onCreateUser={actions.createUser}
           onUpdateUserRole={actions.updateUserRole}
+          onCreateTeam={actions.createTeam}
+          onUpdateTeam={actions.updateTeam}
+          onDeleteTeam={actions.deleteTeam}
         />
       )}
 

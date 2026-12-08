@@ -1501,11 +1501,22 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                     value={shareUserId}
                     onChange={(e) => setShareUserId(e.target.value)}
                   >
-                    {data.users.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name} ({roleLabel(u.workspaceRole)})
-                      </option>
-                    ))}
+                    <optgroup label="Users">
+                      {data.users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} ({roleLabel(u.workspaceRole)})
+                        </option>
+                      ))}
+                    </optgroup>
+                    {(data.teams || []).length > 0 && (
+                      <optgroup label="User Groups / Teams">
+                        {(data.teams || []).map((t) => (
+                          <option key={t.id} value={`team:${t.id}`}>
+                            Team: {t.name} ({t.memberIds.length} members)
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                   <select
                     className="form-input"
@@ -1523,13 +1534,25 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                 </form>
 
                 {taskPerms.map((p) => {
-                  const u = data.users.find((x) => x.id === p.userId);
-                  if (!u) return null;
+                  const tm = p.teamId
+                    ? (data.teams || []).find((t) => t.id === p.teamId)
+                    : undefined;
+                  const u = !p.teamId
+                    ? data.users.find((x) => x.id === p.userId)
+                    : undefined;
+                  if (!u && !tm) return null;
                   return (
                     <div key={p.id} className="perm-row">
                       <div className="perm-user">
-                        <Avatar user={u} size="sm" />
-                        <span>{u.name}</span>
+                        {tm ? (
+                          <span
+                            className="team-badge-dot"
+                            style={{ backgroundColor: tm.color || '#7B68EE' }}
+                          />
+                        ) : (
+                          <Avatar user={u!} size="sm" />
+                        )}
+                        <span>{tm ? `Team: ${tm.name}` : u!.name}</span>
                       </div>
                       <div className="perm-controls">
                         <span className={`access-badge ${accessLevelBadgeClass(p.accessLevel)}`}>
