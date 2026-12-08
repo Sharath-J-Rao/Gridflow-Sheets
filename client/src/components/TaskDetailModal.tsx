@@ -5,8 +5,12 @@ import {
   CheckSquare,
   Circle,
   Clock,
+  Copy,
+  ExternalLink,
   GitBranch,
+  Link2,
   MessageSquare,
+  Paperclip,
   Play,
   Plus,
   Send,
@@ -14,11 +18,14 @@ import {
   Square,
   Tag,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
   AccessLevel,
   BootstrapPayload,
+  ColumnDef,
+  DependencyType,
   Task,
   TaskPriority,
 } from '../types';
@@ -59,9 +66,41 @@ interface TaskDetailModalProps {
   onStopTimer: (timeLogId: string) => Promise<void>;
   onLogTime: (taskId: string, durationSeconds: number, note?: string) => Promise<void>;
   onDeleteTimeLog: (timeLogId: string) => Promise<void>;
+  onSaveColumns: (columns: ColumnDef[]) => Promise<void>;
+  onAddAttachment: (payload: {
+    taskId: string;
+    name: string;
+    url: string;
+    mimeType?: string;
+    sizeLabel?: string;
+  }) => Promise<void>;
+  onUploadAttachment: (payload: {
+    taskId: string;
+    name: string;
+    mimeType: string;
+    base64Data: string;
+    sizeLabel?: string;
+  }) => Promise<void>;
+  onDeleteAttachment: (id: string) => Promise<void>;
+  onAddDependency: (payload: {
+    taskId: string;
+    relatedTaskId: string;
+    type: DependencyType;
+  }) => Promise<void>;
+  onDeleteDependency: (id: string) => Promise<void>;
+  onOpenTask: (taskId: string) => void;
+  onDuplicateTask: (task: Task) => Promise<void>;
 }
 
-type DetailTab = 'subtasks' | 'checklists' | 'time' | 'comments' | 'activity' | 'permissions';
+type DetailTab =
+  | 'subtasks'
+  | 'checklists'
+  | 'time'
+  | 'attachments'
+  | 'dependencies'
+  | 'comments'
+  | 'activity'
+  | 'permissions';
 
 export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   data,
@@ -83,6 +122,14 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   onStopTimer,
   onLogTime,
   onDeleteTimeLog,
+  onSaveColumns,
+  onAddAttachment,
+  onUploadAttachment,
+  onDeleteAttachment,
+  onAddDependency,
+  onDeleteDependency,
+  onOpenTask,
+  onDuplicateTask,
 }) => {
   const access = data.effectivePermissions.tasks[task.id];
   const editable = canEdit(access);
@@ -100,6 +147,23 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
     data.users.find((u) => u.id !== data.currentUser.id)?.id || ''
   );
   const [shareLevel, setShareLevel] = useState<AccessLevel>('edit');
+
+  // Custom fields / Quick Link Row state
+  const [showAddLinkRow, setShowAddLinkRow] = useState(false);
+  const [quickLinkPreset, setQuickLinkPreset] = useState('Google Sheet Link');
+  const [quickLinkName, setQuickLinkName] = useState('');
+  const [quickLinkVal, setQuickLinkVal] = useState('');
+
+  // Attachments state
+  const [attName, setAttName] = useState('');
+  const [attUrl, setAttUrl] = useState('');
+  const [attUploading, setAttUploading] = useState(false);
+  const [attError, setAttError] = useState<string | null>(null);
+
+  // Dependencies state
+  const otherTasks = data.tasks.filter((t) => t.id !== task.id);
+  const [depTaskId, setDepTaskId] = useState(otherTasks[0]?.id || '');
+  const [depType, setDepType] = useState<DependencyType>('waiting_on');
 
   useEffect(() => {
     setTitle(task.title);
@@ -138,6 +202,18 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const taskTimeLogs = (data.timeLogs || [])
     .filter((tl) => tl.taskId === task.id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const taskAttachments = (data.attachments || [])
+    .filter((a) => a.taskId === task.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const taskDependencies = (data.dependencies || []).filter(
+    (d) => d.taskId === task.id
+  );
+
+  const customColumns = (data.workspace.columns || [])
+    .filter((c) => c.kind === 'custom')
+    .sort((a, b) => a.order - b.order);
 
   const myRunningTimer = taskTimeLogs.find(
     (tl) => tl.userId === data.currentUser.id && tl.isRunning
@@ -210,6 +286,16 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             <span className={`access-badge ${accessLevelBadgeClass(access)}`}>
               {accessLevelLabel(access)}
             </span>
+            {editable && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Duplicate Task"
+                onClick={() => onDuplicateTask(task)}
+              >
+                <Copy size={15} />
+              </button>
+            )}
             {fullEditable && (
               <button
                 type="button"
@@ -294,6 +380,26 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             </div>
 
             <div className="meta-field">
+              <label>Time Estimate (min)</label>
+              <input
+                type="number"
+                min={0}
+                className="form-input"
+                disabled={!editable}
+                placeholder="e.g. 60"
+                defaultValue={task.timeEstimateMinutes ?? ''}
+                key={`est-${task.id}-${task.timeEstimateMinutes ?? ''}`}
+                onBlur={(e) => {
+                  const raw = e.target.value.trim();
+                  const next = raw === '' ? null : Math.max(0, Math.round(Number(raw)));
+                  if (next !== task.timeEstimateMinutes) {
+                    onUpdateTask(task.id, { timeEstimateMinutes: next });
+                  }
+                }}
+              />
+            </div>
+
+            <div className="meta-field">
               <label>Assignees</label>
               <div className="assignee-chips">
                 {data.users.map((u) => {
@@ -314,6 +420,197 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                 })}
               </div>
             </div>
+          </div>
+
+          {/* Custom Fields & Quick Link Rows */}
+          <div className="drawer-section">
+            <div className="section-header-row">
+              <div className="section-label">
+                <Link2 size={13} />
+                <span>Custom Fields &amp; Links</span>
+              </div>
+              {editable && (
+                <button
+                  type="button"
+                  className="btn-ghost-sm"
+                  onClick={() => setShowAddLinkRow((v) => !v)}
+                >
+                  <Plus size={12} />
+                  <span>Add Link / Row</span>
+                </button>
+              )}
+            </div>
+
+            {customColumns.length > 0 && (
+              <div className="custom-fields-grid">
+                {customColumns.map((col) => {
+                  const val = task.customFields?.[col.id];
+                  const strVal = val === undefined || val === null ? '' : String(val);
+                  const isUrl =
+                    col.customType === 'url' ||
+                    strVal.startsWith('http://') ||
+                    strVal.startsWith('https://');
+
+                  return (
+                    <div key={col.id} className="custom-field-row">
+                      <span className="custom-field-label">{col.name}</span>
+                      <div className="custom-field-input-wrap">
+                        {col.customType === 'checkbox' ? (
+                          <input
+                            type="checkbox"
+                            disabled={!editable}
+                            checked={Boolean(val)}
+                            onChange={(e) =>
+                              onUpdateTask(task.id, {
+                                customFields: {
+                                  ...(task.customFields || {}),
+                                  [col.id]: e.target.checked,
+                                },
+                              })
+                            }
+                          />
+                        ) : col.customType === 'select' && col.options?.length ? (
+                          <select
+                            className="form-input"
+                            disabled={!editable}
+                            value={strVal}
+                            onChange={(e) =>
+                              onUpdateTask(task.id, {
+                                customFields: {
+                                  ...(task.customFields || {}),
+                                  [col.id]: e.target.value,
+                                },
+                              })
+                            }
+                          >
+                            <option value="">—</option>
+                            {col.options.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            type={
+                              col.customType === 'number'
+                                ? 'number'
+                                : col.customType === 'date'
+                                ? 'date'
+                                : 'text'
+                            }
+                            className="form-input"
+                            disabled={!editable}
+                            placeholder={isUrl ? 'https://...' : `Enter ${col.name}...`}
+                            defaultValue={strVal}
+                            onBlur={(e) => {
+                              const nextVal =
+                                col.customType === 'number'
+                                  ? e.target.value === ''
+                                    ? ''
+                                    : Number(e.target.value)
+                                  : e.target.value;
+                              if (nextVal !== (val ?? '')) {
+                                onUpdateTask(task.id, {
+                                  customFields: {
+                                    ...(task.customFields || {}),
+                                    [col.id]: nextVal,
+                                  },
+                                });
+                              }
+                            }}
+                          />
+                        )}
+                        {isUrl && strVal && (
+                          <a
+                            href={strVal}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="icon-btn-sm"
+                            title="Open link in new tab"
+                          >
+                            <ExternalLink size={14} />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {showAddLinkRow && editable && (
+              <form
+                className="quick-link-form"
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const colName =
+                    quickLinkPreset === 'Custom Field'
+                      ? quickLinkName.trim() || 'Custom Link'
+                      : quickLinkPreset;
+                  const existingCols = data.workspace.columns || [];
+                  let targetCol = existingCols.find(
+                    (c) => c.kind === 'custom' && c.name.toLowerCase() === colName.toLowerCase()
+                  );
+                  if (!targetCol) {
+                    const maxOrder = existingCols.reduce((m, c) => Math.max(m, c.order), -1);
+                    targetCol = {
+                      id: `col-${Date.now()}`,
+                      name: colName,
+                      kind: 'custom',
+                      customType: quickLinkPreset === 'Custom Field' ? 'text' : 'url',
+                      visible: true,
+                      order: maxOrder + 1,
+                    };
+                    await onSaveColumns([...existingCols, targetCol]);
+                  }
+                  if (quickLinkVal.trim()) {
+                    await onUpdateTask(task.id, {
+                      customFields: {
+                        ...(task.customFields || {}),
+                        [targetCol.id]: quickLinkVal.trim(),
+                      },
+                    });
+                  }
+                  setQuickLinkVal('');
+                  setQuickLinkName('');
+                  setShowAddLinkRow(false);
+                }}
+              >
+                <select
+                  className="form-input"
+                  value={quickLinkPreset}
+                  onChange={(e) => setQuickLinkPreset(e.target.value)}
+                >
+                  <option value="Google Sheet Link">Google Sheet Link</option>
+                  <option value="Maps Link">Maps Link</option>
+                  <option value="Tracker Sheet Link">Tracker Sheet Link</option>
+                  <option value="Custom Field">Custom Field</option>
+                </select>
+                {quickLinkPreset === 'Custom Field' && (
+                  <input
+                    type="text"
+                    className="form-input"
+                    placeholder="Field name..."
+                    value={quickLinkName}
+                    onChange={(e) => setQuickLinkName(e.target.value)}
+                    required
+                  />
+                )}
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder={
+                    quickLinkPreset === 'Custom Field' ? 'Value...' : 'https://...'
+                  }
+                  value={quickLinkVal}
+                  onChange={(e) => setQuickLinkVal(e.target.value)}
+                />
+                <button type="submit" className="btn-primary-sm">
+                  Save
+                </button>
+              </form>
+            )}
           </div>
 
           {/* Tags */}
@@ -399,6 +696,22 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
               <span>
                 Time ({formatDurationShort(totalTrackedSeconds)})
               </span>
+            </button>
+            <button
+              type="button"
+              className={`drawer-tab ${activeTab === 'attachments' ? 'active' : ''}`}
+              onClick={() => setActiveTab('attachments')}
+            >
+              <Paperclip size={14} />
+              <span>Attachments ({taskAttachments.length})</span>
+            </button>
+            <button
+              type="button"
+              className={`drawer-tab ${activeTab === 'dependencies' ? 'active' : ''}`}
+              onClick={() => setActiveTab('dependencies')}
+            >
+              <Link2 size={14} />
+              <span>Dependencies ({taskDependencies.length})</span>
             </button>
             <button
               type="button"
@@ -569,6 +882,16 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                     <div className="time-hero-value">
                       {formatClock(totalTrackedSeconds)}
                     </div>
+                    {task.timeEstimateMinutes != null && task.timeEstimateMinutes > 0 && (
+                      <div className="time-est-compare">
+                        Est: {formatDurationShort(task.timeEstimateMinutes * 60)} · Tracked:{' '}
+                        {formatDurationShort(totalTrackedSeconds)} (
+                        {Math.round(
+                          (totalTrackedSeconds / (task.timeEstimateMinutes * 60)) * 100
+                        )}
+                        %)
+                      </div>
+                    )}
                   </div>
                   {editable && (
                     myRunningTimer ? (
@@ -686,6 +1009,220 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                     <div className="muted-text">No time logged yet.</div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {activeTab === 'attachments' && (
+              <div>
+                {attError && <div className="alert-error">{attError}</div>}
+
+                {taskAttachments.map((att) => {
+                  const uploader = data.users.find((u) => u.id === att.uploadedBy);
+                  const canDel =
+                    att.uploadedBy === data.currentUser.id ? editable : fullEditable;
+                  return (
+                    <div key={att.id} className="subtask-item">
+                      <Paperclip size={14} className="muted-icon" />
+                      <a
+                        href={att.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="attachment-link"
+                      >
+                        <span>{att.name}</span>
+                        <ExternalLink size={12} />
+                      </a>
+                      {att.sizeLabel && (
+                        <span className="meta-chip">{att.sizeLabel}</span>
+                      )}
+                      {uploader && (
+                        <span className="muted-time">{uploader.name.split(' ')[0]}</span>
+                      )}
+                      {canDel && (
+                        <button
+                          type="button"
+                          className="icon-btn-xs danger"
+                          onClick={() => onDeleteAttachment(att.id)}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                {taskAttachments.length === 0 && (
+                  <div className="muted-text">No attachments yet.</div>
+                )}
+
+                {editable && (
+                  <div className="attachment-actions-box">
+                    <label className="btn-secondary upload-btn-label">
+                      <Upload size={14} />
+                      <span>{attUploading ? 'Uploading to Drive...' : 'Upload File (max 4MB)'}</span>
+                      <input
+                        type="file"
+                        hidden
+                        disabled={attUploading}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          if (file.size > 4 * 1024 * 1024) {
+                            setAttError('File exceeds 4MB limit for Drive upload.');
+                            return;
+                          }
+                          setAttError(null);
+                          setAttUploading(true);
+                          const reader = new FileReader();
+                          reader.onload = async () => {
+                            try {
+                              const result = String(reader.result || '');
+                              const base64Data = result.includes(',')
+                                ? result.split(',')[1]
+                                : result;
+                              const sizeLabel =
+                                file.size < 1024 * 1024
+                                  ? `${Math.max(1, Math.round(file.size / 1024))} KB`
+                                  : `${(file.size / (1024 * 1024)).toFixed(1)} MB`;
+                              await onUploadAttachment({
+                                taskId: task.id,
+                                name: file.name,
+                                mimeType: file.type || 'application/octet-stream',
+                                base64Data,
+                                sizeLabel,
+                              });
+                            } catch (err) {
+                              setAttError(
+                                err instanceof Error ? err.message : 'Upload failed'
+                              );
+                            } finally {
+                              setAttUploading(false);
+                            }
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                    </label>
+
+                    <form
+                      className="inline-create-form"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!attName.trim() || !attUrl.trim()) return;
+                        setAttError(null);
+                        await onAddAttachment({
+                          taskId: task.id,
+                          name: attName.trim(),
+                          url: attUrl.trim(),
+                        });
+                        setAttName('');
+                        setAttUrl('');
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Link name (e.g. Figma Spec)"
+                        value={attName}
+                        onChange={(e) => setAttName(e.target.value)}
+                      />
+                      <input
+                        type="url"
+                        className="form-input"
+                        placeholder="https://drive.google.com/..."
+                        value={attUrl}
+                        onChange={(e) => setAttUrl(e.target.value)}
+                      />
+                      <button type="submit" className="btn-secondary">
+                        <Plus size={14} />
+                        <span>Link</span>
+                      </button>
+                    </form>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'dependencies' && (
+              <div>
+                {taskDependencies.map((dep) => {
+                  const relTask = data.tasks.find((t) => t.id === dep.relatedTaskId);
+                  const typeLabel =
+                    dep.type === 'blocking'
+                      ? 'Blocking'
+                      : dep.type === 'waiting_on'
+                      ? 'Waiting On'
+                      : 'Linked';
+                  return (
+                    <div key={dep.id} className="subtask-item">
+                      <span className={`dep-type-pill dep-${dep.type}`}>
+                        {typeLabel}
+                      </span>
+                      <button
+                        type="button"
+                        className="dep-task-link"
+                        onClick={() => relTask && onOpenTask(relTask.id)}
+                      >
+                        {relTask ? relTask.title : dep.relatedTaskId}
+                      </button>
+                      {relTask && (
+                        <span className="list-origin-chip">{relTask.status}</span>
+                      )}
+                      {editable && (
+                        <button
+                          type="button"
+                          className="icon-btn-xs danger"
+                          onClick={() => onDeleteDependency(dep.id)}
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                {taskDependencies.length === 0 && (
+                  <div className="muted-text">No dependencies linked.</div>
+                )}
+
+                {editable && otherTasks.length > 0 && (
+                  <form
+                    className="inline-create-form"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!depTaskId) return;
+                      await onAddDependency({
+                        taskId: task.id,
+                        relatedTaskId: depTaskId,
+                        type: depType,
+                      });
+                    }}
+                  >
+                    <select
+                      className="form-input"
+                      value={depType}
+                      onChange={(e) => setDepType(e.target.value as DependencyType)}
+                    >
+                      <option value="waiting_on">Waiting On</option>
+                      <option value="blocking">Blocking</option>
+                      <option value="linked">Linked</option>
+                    </select>
+                    <select
+                      className="form-input"
+                      value={depTaskId}
+                      onChange={(e) => setDepTaskId(e.target.value)}
+                    >
+                      {otherTasks.map((ot) => (
+                        <option key={ot.id} value={ot.id}>
+                          {ot.title}
+                        </option>
+                      ))}
+                    </select>
+                    <button type="submit" className="btn-secondary">
+                      <Plus size={14} />
+                      <span>Link</span>
+                    </button>
+                  </form>
+                )}
               </div>
             )}
 

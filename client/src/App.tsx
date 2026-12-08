@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AccessLevel,
   BootstrapPayload,
+  ColumnDef,
+  DependencyType,
   EntityType,
   FilterState,
   NavSelection,
@@ -12,6 +14,8 @@ import {
 } from './types';
 import { api, getDirectConnectionConfig, isAppsScriptHost } from './api/client';
 import { canEdit } from './utils/permissions';
+import { PRIORITY_CONFIG, PRIORITY_ORDER } from './utils/constants';
+import { getAvailableStatuses } from './utils/grouping';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { ListView } from './components/ListView';
@@ -23,6 +27,7 @@ import { BackendSettingsModal } from './components/BackendSettingsModal';
 import { CreateEntityModal, CreateModalKind } from './components/CreateEntityModal';
 import { StatusManagerModal } from './components/StatusManagerModal';
 import { ColumnsModal } from './components/ColumnsModal';
+import { TimesheetModal } from './components/TimesheetModal';
 
 const USER_STORAGE_KEY = 'gridflow_active_user_id_v1';
 const THEME_STORAGE_KEY = 'gridflow_theme';
@@ -72,6 +77,9 @@ export const App: React.FC = () => {
   const [backendModalOpen, setBackendModalOpen] = useState(false);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [columnsModalOpen, setColumnsModalOpen] = useState(false);
+  const [timesheetOpen, setTimesheetOpen] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [createModal, setCreateModal] = useState<CreateModalKind | null>(null);
   const [backendModeLabel, setBackendModeLabel] = useState('Google Sheets (Apps Script)');
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
@@ -149,6 +157,50 @@ export const App: React.FC = () => {
   useEffect(() => {
     loadBootstrap();
   }, [loadBootstrap]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (createModal) setCreateModal(null);
+        else if (shareTarget) setShareTarget(null);
+        else if (membersOpen) setMembersOpen(false);
+        else if (backendModalOpen) setBackendModalOpen(false);
+        else if (statusModalOpen) setStatusModalOpen(false);
+        else if (columnsModalOpen) setColumnsModalOpen(false);
+        else if (timesheetOpen) setTimesheetOpen(false);
+        else if (selectedTaskId) setSelectedTaskId(null);
+        else if (mobileSidebarOpen) setMobileSidebarOpen(false);
+        return;
+      }
+
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const tag = (e.target as HTMLElement | null)?.tagName;
+        const isEditable =
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          (e.target as HTMLElement | null)?.isContentEditable;
+        if (!isEditable) {
+          e.preventDefault();
+          const el = document.getElementById('global-task-search') as HTMLInputElement | null;
+          el?.focus();
+          el?.select();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    createModal,
+    shareTarget,
+    membersOpen,
+    backendModalOpen,
+    statusModalOpen,
+    columnsModalOpen,
+    timesheetOpen,
+    selectedTaskId,
+    mobileSidebarOpen,
+  ]);
 
   const handleSwitchUser = async (userId: string) => {
     setActiveUserId(userId);
@@ -401,9 +453,15 @@ export const App: React.FC = () => {
       <Sidebar
         data={data}
         selection={selection}
-        onSelect={setSelection}
+        onSelect={(sel) => {
+          setSelection(sel);
+          setMobileSidebarOpen(false);
+        }}
         onSwitchUser={handleSwitchUser}
-        onOpenMembers={() => setMembersOpen(true)}
+        onOpenMembers={() => {
+          setMembersOpen(true);
+          setMobileSidebarOpen(false);
+        }}
         onOpenCreateSpace={() => setCreateModal({ kind: 'space' })}
         onOpenCreateFolder={(spaceId) => setCreateModal({ kind: 'folder', spaceId })}
         onOpenCreateList={(spaceId, folderId) =>
@@ -412,6 +470,8 @@ export const App: React.FC = () => {
         onOpenShare={(entityType, entityId, name) =>
           setShareTarget({ entityType, entityId, name })
         }
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
       />
 
       <div className="main-area">
@@ -466,6 +526,8 @@ export const App: React.FC = () => {
           onOpenTask={(taskId) => setSelectedTaskId(taskId)}
           onOpenStatuses={() => setStatusModalOpen(true)}
           onOpenColumns={() => setColumnsModalOpen(true)}
+          onOpenTimesheet={() => setTimesheetOpen(true)}
+          onToggleMobileSidebar={() => setMobileSidebarOpen((v) => !v)}
         />
 
         <main className="workspace-content">
@@ -524,6 +586,23 @@ export const App: React.FC = () => {
                   entityType: 'task',
                   entityId: task.id,
                   name: task.title,
+                })
+              }
+              selectedTaskIds={selectedTaskIds}
+              onToggleSelectTask={(taskId) =>
+                setSelectedTaskIds((prev) =>
+                  prev.includes(taskId)
+                    ? prev.filter((id) => id !== taskId)
+                    : [...prev, taskId]
+                )
+              }
+              onToggleSelectGroup={(groupIds, selected) =>
+                setSelectedTaskIds((prev) => {
+                  if (selected) {
+                    const set = new Set([...prev, ...groupIds]);
+                    return Array.from(set);
+                  }
+                  return prev.filter((id) => !groupIds.includes(id));
                 })
               }
             />
@@ -974,6 +1053,179 @@ export const App: React.FC = () => {
               'Time entry deleted'
             )
           }
+          onSaveColumns={(columns: ColumnDef[]) =>
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                workspace: { ...prev.workspace, columns },
+              }),
+              async () => {
+                await api.updateColumns(data.currentUser.id, columns);
+              },
+              'Custom field added'
+            )
+          }
+          onAddAttachment={(payload) => {
+            const tempId = 'temp-att-' + Date.now().toString(36);
+            const now = new Date().toISOString();
+            const p = (async () => {
+              const realTaskId = await resolveEntityId(payload.taskId);
+              const res = await api.addAttachment(data.currentUser.id, {
+                ...payload,
+                taskId: realTaskId,
+              });
+              resolvedIdsRef.current.set(tempId, res.attachment.id);
+              setData((curr) =>
+                curr
+                  ? {
+                      ...curr,
+                      attachments: (curr.attachments || []).map((a) =>
+                        a.id === tempId ? res.attachment : a
+                      ),
+                    }
+                  : curr
+              );
+              return res.attachment.id;
+            })();
+            pendingCreatesRef.current.set(tempId, p);
+            return runOptimistic(
+              (prev) => ({
+                ...prev,
+                attachments: [
+                  ...(prev.attachments || []),
+                  {
+                    id: tempId,
+                    taskId: payload.taskId,
+                    name: payload.name,
+                    url: payload.url,
+                    mimeType: payload.mimeType || 'link',
+                    sizeLabel: payload.sizeLabel || '',
+                    uploadedBy: prev.currentUser.id,
+                    createdAt: now,
+                  },
+                ],
+              }),
+              async () => {
+                try {
+                  await p;
+                } finally {
+                  pendingCreatesRef.current.delete(tempId);
+                }
+              },
+              'Attachment linked'
+            );
+          }}
+          onUploadAttachment={async (payload) => {
+            const realTaskId = await resolveEntityId(payload.taskId);
+            const res = await api.uploadAttachment(data.currentUser.id, {
+              ...payload,
+              taskId: realTaskId,
+            });
+            setData((curr) =>
+              curr
+                ? {
+                    ...curr,
+                    attachments: [...(curr.attachments || []), res.attachment],
+                  }
+                : curr
+            );
+            showToast('File uploaded to Drive');
+          }}
+          onDeleteAttachment={(id) =>
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                attachments: (prev.attachments || []).filter((a) => a.id !== id),
+              }),
+              async () => {
+                const realId = await resolveEntityId(id);
+                await api.deleteAttachment(data.currentUser.id, realId);
+              },
+              'Attachment removed'
+            )
+          }
+          onAddDependency={(payload: {
+            taskId: string;
+            relatedTaskId: string;
+            type: DependencyType;
+          }) => {
+            const tempId = 'temp-dep-' + Date.now().toString(36);
+            const now = new Date().toISOString();
+            const p = (async () => {
+              const realTaskId = await resolveEntityId(payload.taskId);
+              const realRelId = await resolveEntityId(payload.relatedTaskId);
+              const res = await api.addDependency(data.currentUser.id, {
+                taskId: realTaskId,
+                relatedTaskId: realRelId,
+                type: payload.type,
+              });
+              resolvedIdsRef.current.set(tempId, res.dependency.id);
+              setData((curr) =>
+                curr
+                  ? {
+                      ...curr,
+                      dependencies: (curr.dependencies || []).map((d) =>
+                        d.id === tempId ? res.dependency : d
+                      ),
+                    }
+                  : curr
+              );
+              return res.dependency.id;
+            })();
+            pendingCreatesRef.current.set(tempId, p);
+            return runOptimistic(
+              (prev) => ({
+                ...prev,
+                dependencies: [
+                  ...(prev.dependencies || []),
+                  {
+                    id: tempId,
+                    taskId: payload.taskId,
+                    relatedTaskId: payload.relatedTaskId,
+                    type: payload.type,
+                    createdBy: prev.currentUser.id,
+                    createdAt: now,
+                  },
+                ],
+              }),
+              async () => {
+                try {
+                  await p;
+                } finally {
+                  pendingCreatesRef.current.delete(tempId);
+                }
+              },
+              'Dependency linked'
+            );
+          }}
+          onDeleteDependency={(id) =>
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                dependencies: (prev.dependencies || []).filter((d) => d.id !== id),
+              }),
+              async () => {
+                const realId = await resolveEntityId(id);
+                await api.deleteDependency(data.currentUser.id, realId);
+              },
+              'Dependency removed'
+            )
+          }
+          onOpenTask={(id) => setSelectedTaskId(id)}
+          onDuplicateTask={(srcTask) =>
+            createTaskOptimistic({
+              listId: srcTask.listId,
+              title: `${srcTask.title} (Copy)`,
+              description: srcTask.description,
+              status: srcTask.status,
+              priority: srcTask.priority,
+              assigneeIds: srcTask.assigneeIds,
+              dueDate: srcTask.dueDate,
+              tags: srcTask.tags,
+              customFields: srcTask.customFields,
+              timeEstimateMinutes: srcTask.timeEstimateMinutes,
+            })
+          }
         />
       )}
 
@@ -1089,6 +1341,156 @@ export const App: React.FC = () => {
             dueDate: string | null;
           }) => createTaskOptimistic(payload)}
         />
+      )}
+
+      {/* Timesheet Modal */}
+      {timesheetOpen && (
+        <TimesheetModal
+          data={data}
+          onClose={() => setTimesheetOpen(false)}
+          onSelectTask={(id) => setSelectedTaskId(id)}
+        />
+      )}
+
+      {/* Floating Bulk Action Bar */}
+      {selectedTaskIds.length > 0 && (
+        <div className="bulk-action-bar">
+          <span className="bulk-count">{selectedTaskIds.length} selected</span>
+
+          <select
+            className="filter-select"
+            value=""
+            aria-label="Bulk set status"
+            onChange={(e) => {
+              const status = e.target.value;
+              if (!status) return;
+              const ids = [...selectedTaskIds];
+              runOptimistic(
+                (prev) => ({
+                  ...prev,
+                  tasks: prev.tasks.map((t) =>
+                    ids.includes(t.id) ? { ...t, status } : t
+                  ),
+                }),
+                async () => {
+                  const realIds = await Promise.all(ids.map((id) => resolveEntityId(id)));
+                  await api.batchUpdateTasks(data.currentUser.id, {
+                    taskIds: realIds,
+                    patch: { status },
+                  });
+                },
+                `Updated status for ${ids.length} tasks`
+              );
+            }}
+          >
+            <option value="">Set Status...</option>
+            {getAvailableStatuses(data, activeSpaceId).map((s) => (
+              <option key={s.id} value={s.name}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="filter-select"
+            value=""
+            aria-label="Bulk set priority"
+            onChange={(e) => {
+              const priority = e.target.value as TaskPriority;
+              if (!priority) return;
+              const ids = [...selectedTaskIds];
+              runOptimistic(
+                (prev) => ({
+                  ...prev,
+                  tasks: prev.tasks.map((t) =>
+                    ids.includes(t.id) ? { ...t, priority } : t
+                  ),
+                }),
+                async () => {
+                  const realIds = await Promise.all(ids.map((id) => resolveEntityId(id)));
+                  await api.batchUpdateTasks(data.currentUser.id, {
+                    taskIds: realIds,
+                    patch: { priority },
+                  });
+                },
+                `Updated priority for ${ids.length} tasks`
+              );
+            }}
+          >
+            <option value="">Set Priority...</option>
+            {PRIORITY_ORDER.map((p) => (
+              <option key={p} value={p}>
+                {PRIORITY_CONFIG[p].label}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="filter-select"
+            value=""
+            aria-label="Bulk set assignee"
+            onChange={(e) => {
+              const uid = e.target.value;
+              if (!uid) return;
+              const assigneeIds = uid === '__none__' ? [] : [uid];
+              const ids = [...selectedTaskIds];
+              runOptimistic(
+                (prev) => ({
+                  ...prev,
+                  tasks: prev.tasks.map((t) =>
+                    ids.includes(t.id) ? { ...t, assigneeIds } : t
+                  ),
+                }),
+                async () => {
+                  const realIds = await Promise.all(ids.map((id) => resolveEntityId(id)));
+                  await api.batchUpdateTasks(data.currentUser.id, {
+                    taskIds: realIds,
+                    patch: { assigneeIds },
+                  });
+                },
+                `Updated assignee for ${ids.length} tasks`
+              );
+            }}
+          >
+            <option value="">Assign to...</option>
+            <option value="__none__">Unassigned</option>
+            {data.users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="btn-danger-sm"
+            onClick={() => {
+              const ids = [...selectedTaskIds];
+              setSelectedTaskIds([]);
+              runOptimistic(
+                (prev) => ({
+                  ...prev,
+                  tasks: prev.tasks.filter((t) => !ids.includes(t.id)),
+                }),
+                async () => {
+                  const realIds = await Promise.all(ids.map((id) => resolveEntityId(id)));
+                  await api.batchDeleteTasks(data.currentUser.id, { taskIds: realIds });
+                },
+                `Deleted ${ids.length} tasks`
+              );
+            }}
+          >
+            Delete
+          </button>
+
+          <button
+            type="button"
+            className="btn-ghost-sm"
+            onClick={() => setSelectedTaskIds([])}
+          >
+            Clear
+          </button>
+        </div>
       )}
 
       {toast && <div className="toast-banner">{toast}</div>}

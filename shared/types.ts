@@ -170,6 +170,28 @@ export interface TimeLog {
   createdAt: string;
 }
 
+export interface TaskAttachment {
+  id: string;
+  taskId: string;
+  name: string;
+  url: string;
+  mimeType: string;
+  sizeLabel: string;
+  uploadedBy: string;
+  createdAt: string;
+}
+
+export type DependencyType = 'blocking' | 'waiting_on' | 'linked';
+
+export interface TaskDependency {
+  id: string;
+  taskId: string;
+  relatedTaskId: string;
+  type: DependencyType;
+  createdBy: string;
+  createdAt: string;
+}
+
 export interface AppConfig {
   mode: 'local' | 'apps_script';
   appsScriptUrl: string;
@@ -190,6 +212,9 @@ export interface BootstrapPayload {
   permissions: PermissionEntry[];
   activities: ActivityEntry[];
   timeLogs: TimeLog[];
+  attachments: TaskAttachment[];
+  dependencies: TaskDependency[];
+  authenticatedEmail?: string;
   effectivePermissions: {
     spaces: Record<string, AccessLevel | null>;
     folders: Record<string, AccessLevel | null>;

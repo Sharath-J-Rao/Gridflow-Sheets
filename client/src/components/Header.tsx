@@ -5,6 +5,7 @@ import {
   Database,
   Kanban,
   List as ListIcon,
+  Menu,
   Moon,
   Plus,
   Search,
@@ -50,6 +51,8 @@ interface HeaderProps {
   onOpenTask: (taskId: string) => void;
   onOpenStatuses: () => void;
   onOpenColumns: () => void;
+  onOpenTimesheet: () => void;
+  onToggleMobileSidebar: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -71,6 +74,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenTask,
   onOpenStatuses,
   onOpenColumns,
+  onOpenTimesheet,
+  onToggleMobileSidebar,
 }) => {
   const activeTimer = (data.timeLogs || []).find(
     (tl) => tl.userId === data.currentUser.id && tl.isRunning
@@ -130,6 +135,15 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Row 1: Breadcrumb + Access Badge + View Switcher + Backend Pill */}
       <div className="header-top-row">
         <div className="header-left">
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            onClick={onToggleMobileSidebar}
+            aria-label="Toggle sidebar"
+            title="Toggle navigation"
+          >
+            <Menu size={18} />
+          </button>
           <nav className="breadcrumb" aria-label="Breadcrumb">
             {parts.map((part, idx) => (
               <React.Fragment key={idx}>
@@ -219,6 +233,17 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           )}
 
+          {/* Timesheet Report */}
+          <button
+            type="button"
+            className="btn-ghost-sm"
+            onClick={onOpenTimesheet}
+            title="View Timesheet & Workload Report"
+          >
+            <Clock size={13} />
+            <span>Timesheet</span>
+          </button>
+
           {/* Google Sheets / Apps Script Status Pill + Settings */}
           <button
             className="backend-pill"
@@ -249,8 +274,9 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="search-box">
             <Search size={14} className="muted-icon" />
             <input
+              id="global-task-search"
               type="text"
-              placeholder="Search tasks, tags..."
+              placeholder="Search tasks, tags... (Press /)"
               value={filters.search}
               onChange={(e) =>
                 onChangeFilters({ ...filters, search: e.target.value })

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertOctagon,
   Calendar,
   CheckCircle2,
   ChevronDown,
@@ -49,6 +50,9 @@ interface ListViewProps {
   }) => Promise<void>;
   onToggleSubtask: (subtaskId: string, completed: boolean) => Promise<void>;
   onOpenShareTask: (task: Task) => void;
+  selectedTaskIds: string[];
+  onToggleSelectTask: (taskId: string) => void;
+  onToggleSelectGroup: (taskIds: string[], selected: boolean) => void;
 }
 
 export const ListView: React.FC<ListViewProps> = ({
@@ -63,6 +67,9 @@ export const ListView: React.FC<ListViewProps> = ({
   onQuickCreateTask,
   onToggleSubtask,
   onOpenShareTask,
+  selectedTaskIds,
+  onToggleSelectTask,
+  onToggleSelectGroup,
 }) => {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
@@ -116,10 +123,24 @@ export const ListView: React.FC<ListViewProps> = ({
     });
   };
 
+  const isTaskBlocked = (taskId: string) => {
+    const deps = (data.dependencies || []).filter(
+      (d) => d.taskId === taskId && d.type === 'waiting_on'
+    );
+    return deps.some((d) => {
+      const rel = data.tasks.find((t) => t.id === d.relatedTaskId);
+      return rel && rel.status.toUpperCase() !== 'COMPLETE' && rel.status.toUpperCase() !== 'DONE';
+    });
+  };
+
   return (
     <div className="list-view">
       {groups.map((group) => {
         const isCollapsed = Boolean(collapsedGroups[group.key]);
+        const groupTaskIds = group.tasks.map((t) => t.id);
+        const allGroupSelected =
+          groupTaskIds.length > 0 &&
+          groupTaskIds.every((id) => selectedTaskIds.includes(id));
 
         return (
           <section key={group.key} className="list-group">
@@ -154,7 +175,18 @@ export const ListView: React.FC<ListViewProps> = ({
             {!isCollapsed && (
               <div className="list-table">
                 <div className="list-table-head">
-                  <div className="col-name">NAME</div>
+                  <div className="col-name">
+                    <input
+                      type="checkbox"
+                      className="row-checkbox"
+                      aria-label={`Select all in ${group.label}`}
+                      checked={allGroupSelected}
+                      onChange={(e) =>
+                        onToggleSelectGroup(groupTaskIds, e.target.checked)
+                      }
+                    />
+                    <span>NAME</span>
+                  </div>
                   {visibleColumns.map((col) => (
                     <div key={col.id} className="col-dyn">
                       {col.name.toUpperCase()}
@@ -179,14 +211,24 @@ export const ListView: React.FC<ListViewProps> = ({
                     (s) => s.name.toUpperCase() === task.status.toUpperCase()
                   );
                   const listObj = data.lists.find((l) => l.id === task.listId);
+                  const isSelected = selectedTaskIds.includes(task.id);
+                  const blocked = isTaskBlocked(task.id);
 
                   return (
                     <React.Fragment key={task.id}>
                       <div
-                        className="list-row"
+                        className={`list-row ${isSelected ? 'row-selected' : ''}`}
                         onClick={() => onSelectTask(task.id)}
                       >
                         <div className="col-name">
+                          <input
+                            type="checkbox"
+                            className="row-checkbox"
+                            aria-label={`Select ${task.title}`}
+                            checked={isSelected}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={() => onToggleSelectTask(task.id)}
+                          />
                           {taskSubtasks.length > 0 ? (
                             <button
                               type="button"
@@ -210,6 +252,13 @@ export const ListView: React.FC<ListViewProps> = ({
                           />
 
                           <span className="task-title-text">{task.title}</span>
+
+                          {blocked && (
+                            <span className="blocked-badge" title="Waiting on incomplete dependency">
+                              <AlertOctagon size={10} />
+                              Blocked
+                            </span>
+                          )}
 
                           {listObj && (
                             <span className="list-origin-chip">{listObj.name}</span>

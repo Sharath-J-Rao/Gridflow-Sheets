@@ -29,6 +29,8 @@ interface SidebarProps {
   onOpenCreateFolder: (spaceId: string) => void;
   onOpenCreateList: (spaceId: string, folderId: string | null) => void;
   onOpenShare: (entityType: EntityType, entityId: string, name: string) => void;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -41,6 +43,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenCreateFolder,
   onOpenCreateList,
   onOpenShare,
+  mobileOpen = false,
+  onCloseMobile,
 }) => {
   const [expandedSpaces, setExpandedSpaces] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
@@ -77,7 +81,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const sortedSpaces = [...spaces].sort((a, b) => a.order - b.order);
 
   return (
-    <aside className="sidebar">
+    <>
+      {mobileOpen && (
+        <div
+          className="mobile-sidebar-backdrop"
+          onClick={onCloseMobile}
+          aria-hidden="true"
+        />
+      )}
+      <aside className={`sidebar ${mobileOpen ? 'open' : ''}`}>
       {/* Workspace Header */}
       <div className="sidebar-workspace">
         <div className="workspace-brand">
@@ -117,6 +129,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <ChevronDown size={14} className="muted-icon" />
         </button>
+        {data.authenticatedEmail && (
+          <div className="sso-badge" title={`Signed in via Google SSO as ${data.authenticatedEmail}`}>
+            Google SSO: {data.authenticatedEmail}
+          </div>
+        )}
 
         {userMenuOpen && (
           <div className="user-switcher-dropdown">
@@ -444,5 +461,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
         })}
       </div>
     </aside>
+    </>
   );
 };

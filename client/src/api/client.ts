@@ -4,6 +4,7 @@ import {
   ChecklistItem,
   ColumnDef,
   Comment,
+  DependencyType,
   DirectConnectionConfig,
   EntityType,
   Folder,
@@ -12,6 +13,8 @@ import {
   StatusDef,
   Subtask,
   Task,
+  TaskAttachment,
+  TaskDependency,
   TaskList,
   TimeLog,
   User,
@@ -411,5 +414,67 @@ export const api = {
     name: string
   ): Promise<{ spreadsheetName: string }> {
     return callAction('renameSpreadsheet', userId, { name });
+  },
+
+  // Batch Operations
+  async batchUpdateTasks(
+    userId: string,
+    payload: { taskIds: string[]; patch: Partial<Task> }
+  ): Promise<{ updatedTasks: Task[] }> {
+    return callAction('batchUpdateTasks', userId, payload);
+  },
+
+  async batchDeleteTasks(
+    userId: string,
+    payload: { taskIds: string[] }
+  ): Promise<{ deletedIds: string[] }> {
+    return callAction('batchDeleteTasks', userId, payload);
+  },
+
+  // Attachments
+  async addAttachment(
+    userId: string,
+    payload: {
+      taskId: string;
+      name: string;
+      url: string;
+      mimeType?: string;
+      sizeLabel?: string;
+    }
+  ): Promise<{ attachment: TaskAttachment }> {
+    return callAction('addAttachment', userId, payload);
+  },
+
+  async uploadAttachment(
+    userId: string,
+    payload: {
+      taskId: string;
+      name: string;
+      mimeType: string;
+      base64Data: string;
+      sizeLabel?: string;
+    }
+  ): Promise<{ attachment: TaskAttachment }> {
+    return callAction('uploadAttachment', userId, payload);
+  },
+
+  async deleteAttachment(userId: string, id: string): Promise<void> {
+    await callAction('deleteAttachment', userId, { id });
+  },
+
+  // Dependencies
+  async addDependency(
+    userId: string,
+    payload: {
+      taskId: string;
+      relatedTaskId: string;
+      type: DependencyType;
+    }
+  ): Promise<{ dependency: TaskDependency }> {
+    return callAction('addDependency', userId, payload);
+  },
+
+  async deleteDependency(userId: string, id: string): Promise<void> {
+    await callAction('deleteDependency', userId, { id });
   },
 };

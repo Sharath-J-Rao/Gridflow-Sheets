@@ -24,7 +24,9 @@ var SHEET_SCHEMAS = {
   Comments: ['id', 'taskId', 'userId', 'content', 'createdAt'],
   Permissions: ['id', 'entityType', 'entityId', 'userId', 'accessLevel', 'grantedBy', 'createdAt'],
   ActivityLog: ['id', 'taskId', 'userId', 'action', 'details', 'createdAt'],
-  TimeLogs: ['id', 'taskId', 'userId', 'startTime', 'endTime', 'durationSeconds', 'note', 'isRunning', 'createdAt']
+  TimeLogs: ['id', 'taskId', 'userId', 'startTime', 'endTime', 'durationSeconds', 'note', 'isRunning', 'createdAt'],
+  Attachments: ['id', 'taskId', 'name', 'url', 'mimeType', 'sizeLabel', 'uploadedBy', 'createdAt'],
+  Dependencies: ['id', 'taskId', 'relatedTaskId', 'type', 'createdBy', 'createdAt']
 };
 
 var JSON_FIELDS = {
@@ -295,6 +297,10 @@ function dispatchPostAction_(state, currentUser, action, payload) {
       return handleUpdateTask_(state, currentUser, payload);
     case 'deleteTask':
       return handleDeleteTask_(state, currentUser, payload);
+    case 'batchUpdateTasks':
+      return handleBatchUpdateTasks_(state, currentUser, payload);
+    case 'batchDeleteTasks':
+      return handleBatchDeleteTasks_(state, currentUser, payload);
 
     case 'createSubtask':
       return handleCreateSubtask_(state, currentUser, payload);
@@ -333,6 +339,18 @@ function dispatchPostAction_(state, currentUser, action, payload) {
       return handleUpdateColumns_(state, currentUser, payload);
     case 'renameSpreadsheet':
       return handleRenameSpreadsheet_(state, currentUser, payload);
+
+    case 'addAttachment':
+      return handleAddAttachment_(state, currentUser, payload);
+    case 'uploadAttachment':
+      return handleUploadAttachment_(state, currentUser, payload);
+    case 'deleteAttachment':
+      return handleDeleteAttachment_(state, currentUser, payload);
+
+    case 'addDependency':
+      return handleAddDependency_(state, currentUser, payload);
+    case 'deleteDependency':
+      return handleDeleteDependency_(state, currentUser, payload);
 
     default:
       throw createHttpError_('Unknown POST action: ' + action, 400);
@@ -985,7 +1003,9 @@ function loadState_() {
     comments: readTable_(ss, 'Comments'),
     permissions: readTable_(ss, 'Permissions'),
     activities: readTable_(ss, 'ActivityLog'),
-    timeLogs: readTable_(ss, 'TimeLogs')
+    timeLogs: readTable_(ss, 'TimeLogs'),
+    attachments: readTable_(ss, 'Attachments'),
+    dependencies: readTable_(ss, 'Dependencies')
   };
 }
 
@@ -1003,7 +1023,9 @@ function loadStateForAction_(action) {
     comments: [],
     permissions: readTable_(ss, 'Permissions'),
     activities: [],
-    timeLogs: []
+    timeLogs: [],
+    attachments: [],
+    dependencies: []
   };
 
   if (action === 'updateColumns' || action === 'createSpace') {
@@ -1011,28 +1033,38 @@ function loadStateForAction_(action) {
   }
   if (
     action === 'createTask' || action === 'updateTask' || action === 'deleteTask' ||
+    action === 'batchUpdateTasks' || action === 'batchDeleteTasks' ||
     action === 'updateSpace' || action === 'deleteSpace' || action === 'deleteFolder' || action === 'deleteList' ||
     action === 'createSubtask' || action === 'createChecklist' || action === 'createComment' ||
     action === 'startTimer' || action === 'logTime' ||
+    action === 'addAttachment' || action === 'uploadAttachment' ||
     action === 'upsertPermission' || action === 'deletePermission'
   ) {
     core.tasks = readTable_(ss, 'Tasks');
   }
-  if (action === 'updateSubtask' || action === 'deleteSubtask' || action === 'deleteTask' || action === 'deleteList' || action === 'deleteFolder' || action === 'deleteSpace') {
+  if (action === 'updateSubtask' || action === 'deleteSubtask' || action === 'deleteTask' || action === 'batchDeleteTasks' || action === 'deleteList' || action === 'deleteFolder' || action === 'deleteSpace') {
     core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
     core.subtasks = readTable_(ss, 'Subtasks');
   }
-  if (action === 'updateChecklist' || action === 'deleteChecklist' || action === 'deleteTask') {
+  if (action === 'updateChecklist' || action === 'deleteChecklist' || action === 'deleteTask' || action === 'batchDeleteTasks') {
     core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
     core.checklists = readTable_(ss, 'Checklists');
   }
-  if (action === 'deleteComment' || action === 'deleteTask') {
+  if (action === 'deleteComment' || action === 'deleteTask' || action === 'batchDeleteTasks') {
     core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
     core.comments = readTable_(ss, 'Comments');
   }
-  if (action === 'startTimer' || action === 'stopTimer' || action === 'deleteTimeLog' || action === 'deleteTask') {
+  if (action === 'startTimer' || action === 'stopTimer' || action === 'deleteTimeLog' || action === 'deleteTask' || action === 'batchDeleteTasks') {
     core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
     core.timeLogs = readTable_(ss, 'TimeLogs');
+  }
+  if (action === 'deleteAttachment' || action === 'deleteTask' || action === 'batchDeleteTasks') {
+    core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
+    core.attachments = readTable_(ss, 'Attachments');
+  }
+  if (action === 'addDependency' || action === 'deleteDependency' || action === 'deleteTask' || action === 'batchDeleteTasks') {
+    core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
+    core.dependencies = readTable_(ss, 'Dependencies');
   }
   return core;
 }
@@ -1193,6 +1225,15 @@ function deleteRowsWhere_(tableName, predicateFn) {
 // Role-Based Permission Engine
 // ============================================================================
 
+function getAuthenticatedEmail_() {
+  try {
+    var email = Session.getActiveUser().getEmail();
+    return email ? String(email).trim() : '';
+  } catch (_) {
+    return '';
+  }
+}
+
 function resolveUser_(state, userId) {
   if (!state.users || state.users.length === 0) return null;
   if (userId) {
@@ -1201,7 +1242,16 @@ function resolveUser_(state, userId) {
     }
     return null;
   }
-  // Default to workspace owner if no userId specified
+  var ssoEmail = getAuthenticatedEmail_();
+  if (ssoEmail) {
+    var lowerSso = ssoEmail.toLowerCase();
+    for (var k = 0; k < state.users.length; k++) {
+      if (state.users[k].email && state.users[k].email.toLowerCase() === lowerSso) {
+        return state.users[k];
+      }
+    }
+  }
+  // Default to workspace owner if no userId or matching SSO email
   for (var j = 0; j < state.users.length; j++) {
     if (state.users[j].workspaceRole === 'owner') return state.users[j];
   }
@@ -1449,6 +1499,12 @@ function buildBootstrapPayload_(state, currentUser) {
   var visibleTimeLogs = state.timeLogs.filter(function (tl) {
     return Boolean(visibleTaskIds[tl.taskId]);
   });
+  var visibleAttachments = (state.attachments || []).filter(function (att) {
+    return Boolean(visibleTaskIds[att.taskId]);
+  });
+  var visibleDependencies = (state.dependencies || []).filter(function (dep) {
+    return Boolean(visibleTaskIds[dep.taskId]);
+  });
 
   var visiblePermissions = state.permissions.filter(function (p) {
     if (currentUser.workspaceRole === 'owner' || currentUser.workspaceRole === 'admin') {
@@ -1471,6 +1527,8 @@ function buildBootstrapPayload_(state, currentUser) {
     ws.columns = DEFAULT_COLUMNS;
   }
 
+  var authEmail = getAuthenticatedEmail_();
+
   return {
     currentUser: currentUser,
     users: state.users,
@@ -1485,6 +1543,9 @@ function buildBootstrapPayload_(state, currentUser) {
     permissions: visiblePermissions,
     activities: visibleActivities,
     timeLogs: visibleTimeLogs,
+    attachments: visibleAttachments,
+    dependencies: visibleDependencies,
+    authenticatedEmail: authEmail || undefined,
     effectivePermissions: {
       spaces: effectiveSpaces,
       folders: effectiveFolders,
@@ -1642,6 +1703,9 @@ function handleDeleteSpace_(state, currentUser, payload) {
   deleteRowsWhere_('Checklists', function (c) { return Boolean(taskIds[c.taskId]); });
   deleteRowsWhere_('Comments', function (cm) { return Boolean(taskIds[cm.taskId]); });
   deleteRowsWhere_('ActivityLog', function (a) { return Boolean(taskIds[a.taskId]); });
+  deleteRowsWhere_('TimeLogs', function (tl) { return Boolean(taskIds[tl.taskId]); });
+  deleteRowsWhere_('Attachments', function (att) { return Boolean(taskIds[att.taskId]); });
+  deleteRowsWhere_('Dependencies', function (d) { return Boolean(taskIds[d.taskId]) || Boolean(taskIds[d.relatedTaskId]); });
   deleteRowsWhere_('Permissions', function (p) {
     return (p.entityType === 'space' && p.entityId === space.id) ||
       (p.entityType === 'task' && Boolean(taskIds[p.entityId]));
@@ -1710,6 +1774,9 @@ function handleDeleteFolder_(state, currentUser, payload) {
   deleteRowsWhere_('Checklists', function (c) { return Boolean(taskIds[c.taskId]); });
   deleteRowsWhere_('Comments', function (cm) { return Boolean(taskIds[cm.taskId]); });
   deleteRowsWhere_('ActivityLog', function (a) { return Boolean(taskIds[a.taskId]); });
+  deleteRowsWhere_('TimeLogs', function (tl) { return Boolean(taskIds[tl.taskId]); });
+  deleteRowsWhere_('Attachments', function (att) { return Boolean(taskIds[att.taskId]); });
+  deleteRowsWhere_('Dependencies', function (d) { return Boolean(taskIds[d.taskId]) || Boolean(taskIds[d.relatedTaskId]); });
   deleteRowsWhere_('Permissions', function (p) {
     return (p.entityType === 'folder' && p.entityId === folder.id) ||
       (p.entityType === 'list' && Boolean(listIds[p.entityId])) ||
@@ -1782,6 +1849,9 @@ function handleDeleteList_(state, currentUser, payload) {
   deleteRowsWhere_('Checklists', function (c) { return Boolean(taskIds[c.taskId]); });
   deleteRowsWhere_('Comments', function (cm) { return Boolean(taskIds[cm.taskId]); });
   deleteRowsWhere_('ActivityLog', function (a) { return Boolean(taskIds[a.taskId]); });
+  deleteRowsWhere_('TimeLogs', function (tl) { return Boolean(taskIds[tl.taskId]); });
+  deleteRowsWhere_('Attachments', function (att) { return Boolean(taskIds[att.taskId]); });
+  deleteRowsWhere_('Dependencies', function (d) { return Boolean(taskIds[d.taskId]) || Boolean(taskIds[d.relatedTaskId]); });
   deleteRowsWhere_('Permissions', function (p) {
     return (p.entityType === 'list' && p.entityId === list.id) ||
       (p.entityType === 'task' && Boolean(taskIds[p.entityId]));
@@ -1874,9 +1944,88 @@ function handleDeleteTask_(state, currentUser, payload) {
   deleteRowsWhere_('Comments', function (cm) { return cm.taskId === task.id; });
   deleteRowsWhere_('ActivityLog', function (a) { return a.taskId === task.id; });
   deleteRowsWhere_('TimeLogs', function (tl) { return tl.taskId === task.id; });
+  deleteRowsWhere_('Attachments', function (att) { return att.taskId === task.id; });
+  deleteRowsWhere_('Dependencies', function (d) { return d.taskId === task.id || d.relatedTaskId === task.id; });
   deleteRowsWhere_('Permissions', function (p) { return p.entityType === 'task' && p.entityId === task.id; });
 
   return { deletedId: task.id };
+}
+
+function handleBatchUpdateTasks_(state, currentUser, payload) {
+  var taskIds = payload.taskIds;
+  var patch = payload.patch;
+  if (!Array.isArray(taskIds) || taskIds.length === 0) {
+    throw createHttpError_('taskIds array is required', 400);
+  }
+  if (!patch || typeof patch !== 'object') {
+    throw createHttpError_('patch object is required', 400);
+  }
+
+  var targetTasks = [];
+  for (var i = 0; i < taskIds.length; i++) {
+    var task = findById_(state.tasks, taskIds[i]);
+    if (!task) {
+      throw createHttpError_('Task not found: ' + taskIds[i], 404);
+    }
+    requireAccess_(state, currentUser, 'task', task.id, 'edit', 'batch updating task');
+    targetTasks.push(task);
+  }
+
+  var now = nowIso_();
+  var updatedTasks = [];
+  for (var j = 0; j < targetTasks.length; j++) {
+    var t = targetTasks[j];
+    var oldStatus = t.status;
+    if (patch.status !== undefined) t.status = String(patch.status);
+    if (patch.priority !== undefined) t.priority = patch.priority;
+    if (patch.assigneeIds !== undefined) t.assigneeIds = Array.isArray(patch.assigneeIds) ? patch.assigneeIds : [];
+    if (patch.dueDate !== undefined) t.dueDate = patch.dueDate || null;
+    t.updatedAt = now;
+    updateRowObj_('Tasks', t.id, t);
+    if (patch.status !== undefined && patch.status !== oldStatus) {
+      logActivity_(t.id, currentUser.id, 'status_changed', 'Changed status from ' + oldStatus + ' to ' + t.status);
+    }
+    updatedTasks.push(t);
+  }
+
+  return { updatedTasks: updatedTasks };
+}
+
+function handleBatchDeleteTasks_(state, currentUser, payload) {
+  var taskIds = payload.taskIds;
+  if (!Array.isArray(taskIds) || taskIds.length === 0) {
+    throw createHttpError_('taskIds array is required', 400);
+  }
+
+  var idMap = {};
+  var deletedIds = [];
+  for (var i = 0; i < taskIds.length; i++) {
+    var task = findById_(state.tasks, taskIds[i]);
+    if (!task) {
+      throw createHttpError_('Task not found: ' + taskIds[i], 404);
+    }
+    var access = getEffectiveAccess_(state, currentUser, 'task', task.id);
+    var canDelete = access === 'full_edit' || (access === 'edit' && task.creatorId === currentUser.id);
+    if (!canDelete) {
+      throw createHttpError_('Forbidden: deleting task "' + task.title + '" requires full_edit access', 403);
+    }
+    if (!idMap[task.id]) {
+      idMap[task.id] = true;
+      deletedIds.push(task.id);
+    }
+  }
+
+  deleteRowsWhere_('Tasks', function (t) { return Boolean(idMap[t.id]); });
+  deleteRowsWhere_('Subtasks', function (st) { return Boolean(idMap[st.taskId]); });
+  deleteRowsWhere_('Checklists', function (c) { return Boolean(idMap[c.taskId]); });
+  deleteRowsWhere_('Comments', function (cm) { return Boolean(idMap[cm.taskId]); });
+  deleteRowsWhere_('ActivityLog', function (a) { return Boolean(idMap[a.taskId]); });
+  deleteRowsWhere_('TimeLogs', function (tl) { return Boolean(idMap[tl.taskId]); });
+  deleteRowsWhere_('Attachments', function (att) { return Boolean(idMap[att.taskId]); });
+  deleteRowsWhere_('Dependencies', function (d) { return Boolean(idMap[d.taskId]) || Boolean(idMap[d.relatedTaskId]); });
+  deleteRowsWhere_('Permissions', function (p) { return p.entityType === 'task' && Boolean(idMap[p.entityId]); });
+
+  return { deletedIds: deletedIds };
 }
 
 function handleCreateSubtask_(state, currentUser, payload) {
@@ -2197,6 +2346,141 @@ function handleRenameSpreadsheet_(state, currentUser, payload) {
   var ss = getSpreadsheet_();
   ss.rename(name);
   return { spreadsheetName: ss.getName() };
+}
+
+function handleAddAttachment_(state, currentUser, payload) {
+  var task = findById_(state.tasks, payload.taskId);
+  if (!task) throw createHttpError_('Task not found', 404);
+  requireAccess_(state, currentUser, 'task', task.id, 'edit', 'adding attachment');
+
+  var name = String(payload.name || '').trim();
+  var url = String(payload.url || '').trim();
+  if (!name || !url) {
+    throw createHttpError_('Attachment name and url are required', 400);
+  }
+
+  var attachment = {
+    id: 'att-' + Utilities.getUuid().slice(0, 8),
+    taskId: task.id,
+    name: name,
+    url: url,
+    mimeType: String(payload.mimeType || 'link'),
+    sizeLabel: String(payload.sizeLabel || 'Link'),
+    uploadedBy: currentUser.id,
+    createdAt: nowIso_()
+  };
+  appendRowObj_('Attachments', attachment);
+  logActivity_(task.id, currentUser.id, 'attached', 'Attached "' + attachment.name + '"');
+  return { attachment: attachment };
+}
+
+function handleUploadAttachment_(state, currentUser, payload) {
+  var task = findById_(state.tasks, payload.taskId);
+  if (!task) throw createHttpError_('Task not found', 404);
+  requireAccess_(state, currentUser, 'task', task.id, 'edit', 'uploading attachment');
+
+  var name = String(payload.name || '').trim();
+  var base64Data = String(payload.base64Data || '').trim();
+  if (!name || !base64Data) {
+    throw createHttpError_('File name and base64Data are required', 400);
+  }
+
+  var cleanBase64 = base64Data.replace(/^data:[^;]+;base64,/, '');
+  var bytes = Utilities.base64Decode(cleanBase64);
+  var mimeType = String(payload.mimeType || 'application/octet-stream');
+  var blob = Utilities.newBlob(bytes, mimeType, name);
+
+  var folders = DriveApp.getFoldersByName('GridFlow Attachments');
+  var folder = folders.hasNext() ? folders.next() : DriveApp.createFolder('GridFlow Attachments');
+  var file = folder.createFile(blob);
+  var fileUrl = file.getUrl();
+
+  var sizeLabel = payload.sizeLabel ? String(payload.sizeLabel) : formatByteSize_(bytes.length);
+  var attachment = {
+    id: 'att-' + Utilities.getUuid().slice(0, 8),
+    taskId: task.id,
+    name: name,
+    url: fileUrl,
+    mimeType: mimeType,
+    sizeLabel: sizeLabel,
+    uploadedBy: currentUser.id,
+    createdAt: nowIso_()
+  };
+  appendRowObj_('Attachments', attachment);
+  logActivity_(task.id, currentUser.id, 'attached', 'Uploaded "' + attachment.name + '"');
+  return { attachment: attachment };
+}
+
+function handleDeleteAttachment_(state, currentUser, payload) {
+  var attachment = findById_(state.attachments || [], payload.id);
+  if (!attachment) throw createHttpError_('Attachment not found', 404);
+
+  var access = getEffectiveAccess_(state, currentUser, 'task', attachment.taskId);
+  var canDelete = access === 'full_edit' || (hasAnyAccess_(access, 'edit') && attachment.uploadedBy === currentUser.id);
+  if (!canDelete) {
+    throw createHttpError_('Forbidden: cannot delete this attachment', 403);
+  }
+
+  deleteRowsWhere_('Attachments', function (a) { return a.id === attachment.id; });
+  return { deletedId: attachment.id };
+}
+
+function handleAddDependency_(state, currentUser, payload) {
+  var taskId = String(payload.taskId || '').trim();
+  var relatedTaskId = String(payload.relatedTaskId || '').trim();
+  var type = String(payload.type || '').trim();
+
+  if (!taskId || !relatedTaskId) {
+    throw createHttpError_('taskId and relatedTaskId are required', 400);
+  }
+  if (taskId === relatedTaskId) {
+    throw createHttpError_('A task cannot depend on itself', 400);
+  }
+  if (['blocking', 'waiting_on', 'linked'].indexOf(type) === -1) {
+    throw createHttpError_('Invalid dependency type', 400);
+  }
+
+  var task = findById_(state.tasks, taskId);
+  var relatedTask = findById_(state.tasks, relatedTaskId);
+  if (!task || !relatedTask) {
+    throw createHttpError_('Task or related task not found', 404);
+  }
+  requireAccess_(state, currentUser, 'task', task.id, 'edit', 'adding dependency');
+
+  var existingDeps = state.dependencies || [];
+  for (var i = 0; i < existingDeps.length; i++) {
+    var d = existingDeps[i];
+    if (d.taskId === taskId && d.relatedTaskId === relatedTaskId && d.type === type) {
+      throw createHttpError_('This dependency already exists', 400);
+    }
+  }
+
+  var dependency = {
+    id: 'dep-' + Utilities.getUuid().slice(0, 8),
+    taskId: taskId,
+    relatedTaskId: relatedTaskId,
+    type: type,
+    createdBy: currentUser.id,
+    createdAt: nowIso_()
+  };
+  appendRowObj_('Dependencies', dependency);
+  logActivity_(taskId, currentUser.id, 'dependency_added', 'Added ' + type + ' dependency to "' + relatedTask.title + '"');
+  return { dependency: dependency };
+}
+
+function handleDeleteDependency_(state, currentUser, payload) {
+  var dep = findById_(state.dependencies || [], payload.id);
+  if (!dep) throw createHttpError_('Dependency not found', 404);
+  requireAccess_(state, currentUser, 'task', dep.taskId, 'edit', 'deleting dependency');
+
+  deleteRowsWhere_('Dependencies', function (d) { return d.id === dep.id; });
+  return { deletedId: dep.id };
+}
+
+function formatByteSize_(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
 // ============================================================================

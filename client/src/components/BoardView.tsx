@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  AlertOctagon,
   Calendar,
   GitBranch,
   MessageSquare,
@@ -46,6 +47,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
 }) => {
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
+  const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
   const [addingColKey, setAddingColKey] = useState<string | null>(null);
   const [quickTitle, setQuickTitle] = useState('');
 
@@ -54,31 +56,64 @@ export const BoardView: React.FC<BoardViewProps> = ({
     Boolean(defaultListId) &&
     canEdit(defaultListId ? data.effectivePermissions.lists[defaultListId] : null);
 
+  const isTaskBlocked = (taskId: string) => {
+    const deps = (data.dependencies || []).filter(
+      (d) => d.taskId === taskId && d.type === 'waiting_on'
+    );
+    return deps.some((d) => {
+      const rel = data.tasks.find((t) => t.id === d.relatedTaskId);
+      return rel && rel.status.toUpperCase() !== 'COMPLETE' && rel.status.toUpperCase() !== 'DONE';
+    });
+  };
+
   const handleDrop = async (
     e: React.DragEvent,
-    col: ReturnType<typeof groupTasks>[number]
+    col: ReturnType<typeof groupTasks>[number],
+    targetTaskId?: string
   ) => {
     e.preventDefault();
+    e.stopPropagation();
     setDragOverKey(null);
+    setDragOverTaskId(null);
     const taskId = e.dataTransfer.getData('text/plain') || draggedTaskId;
     setDraggedTaskId(null);
-    if (!taskId) return;
+    if (!taskId || taskId === targetTaskId) return;
 
     const task = tasks.find((t) => t.id === taskId);
     if (!task) return;
     if (!canEdit(data.effectivePermissions.tasks[task.id])) return;
 
+    const patch: Partial<Task> = {};
     if (groupBy === 'status' && col.statusName && task.status !== col.statusName) {
-      await onUpdateTask(task.id, { status: col.statusName });
+      patch.status = col.statusName;
     } else if (
       groupBy === 'priority' &&
       col.priorityValue &&
       task.priority !== col.priorityValue
     ) {
-      await onUpdateTask(task.id, { priority: col.priorityValue });
+      patch.priority = col.priorityValue;
     } else if (groupBy === 'assignee') {
       const nextAssignees = col.assigneeId ? [col.assigneeId] : [];
-      await onUpdateTask(task.id, { assigneeIds: nextAssignees });
+      if (JSON.stringify(task.assigneeIds) !== JSON.stringify(nextAssignees)) {
+        patch.assigneeIds = nextAssignees;
+      }
+    }
+
+    // Compute new order if dropped onto a specific card or into a column
+    const colTasks = col.tasks.filter((t) => t.id !== taskId);
+    if (targetTaskId) {
+      const targetIdx = colTasks.findIndex((t) => t.id === targetTaskId);
+      if (targetIdx !== -1) {
+        const prevOrder = targetIdx > 0 ? colTasks[targetIdx - 1].order : colTasks[targetIdx].order - 2;
+        const nextOrder = colTasks[targetIdx].order;
+        patch.order = (prevOrder + nextOrder) / 2;
+      }
+    } else if (Object.keys(patch).length > 0 && colTasks.length > 0) {
+      patch.order = colTasks[colTasks.length - 1].order + 1;
+    }
+
+    if (Object.keys(patch).length > 0) {
+      await onUpdateTask(task.id, patch);
     }
   };
 
@@ -146,13 +181,14 @@ export const BoardView: React.FC<BoardViewProps> = ({
                     task.assigneeIds.includes(u.id)
                   );
                   const overdue = isOverdue(task.dueDate, task.status);
+                  const blocked = isTaskBlocked(task.id);
 
                   return (
                     <div
                       key={task.id}
                       className={`board-card ${
                         draggedTaskId === task.id ? 'dragging' : ''
-                      }`}
+                      } ${dragOverTaskId === task.id ? 'drag-over-card' : ''}`}
                       draggable={editable}
                       onDragStart={(e) => {
                         if (!editable) return;
@@ -160,9 +196,20 @@ export const BoardView: React.FC<BoardViewProps> = ({
                         e.dataTransfer.setData('text/plain', task.id);
                         e.dataTransfer.effectAllowed = 'move';
                       }}
+                      onDragOver={(e) => {
+                        if (!draggedTaskId || draggedTaskId === task.id) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDragOverTaskId(task.id);
+                      }}
+                      onDragLeave={() => {
+                        if (dragOverTaskId === task.id) setDragOverTaskId(null);
+                      }}
+                      onDrop={(e) => handleDrop(e, col, task.id)}
                       onDragEnd={() => {
                         setDraggedTaskId(null);
                         setDragOverKey(null);
+                        setDragOverTaskId(null);
                       }}
                       onClick={() => onSelectTask(task.id)}
                     >
@@ -172,8 +219,14 @@ export const BoardView: React.FC<BoardViewProps> = ({
 
                       <div className="board-card-title">{task.title}</div>
 
-                      {task.tags.length > 0 && (
+                      {(task.tags.length > 0 || blocked) && (
                         <div className="board-card-tags">
+                          {blocked && (
+                            <span className="blocked-badge" title="Waiting on incomplete dependency">
+                              <AlertOctagon size={10} />
+                              Blocked
+                            </span>
+                          )}
                           {task.tags.map((tag) => (
                             <span key={tag} className="tag-pill">
                               {tag}
