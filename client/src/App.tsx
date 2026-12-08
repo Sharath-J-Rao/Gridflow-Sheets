@@ -269,6 +269,76 @@ export const App: React.FC = () => {
     }
   };
 
+  const createTaskOptimistic = async (
+    payload: Partial<Task> & { listId: string; title: string }
+  ) => {
+    if (!data) return;
+    const listObj = data.lists.find((l) => l.id === payload.listId);
+    const spaceObj = listObj ? data.spaces.find((s) => s.id === listObj.spaceId) : undefined;
+    const tempId = 'temp-task-' + Date.now().toString(36);
+    const now = new Date().toISOString();
+    const tempTask: Task = {
+      id: tempId,
+      listId: payload.listId,
+      spaceId: listObj?.spaceId || '',
+      folderId: listObj?.folderId ?? null,
+      title: payload.title,
+      description: payload.description || '',
+      status: payload.status || spaceObj?.statuses[0]?.name || 'TO DO',
+      priority: payload.priority || 'normal',
+      assigneeIds: payload.assigneeIds || [],
+      creatorId: data.currentUser.id,
+      dueDate: payload.dueDate ?? null,
+      startDate: payload.startDate ?? null,
+      tags: payload.tags || [],
+      customFields: payload.customFields || {},
+      timeEstimateMinutes: payload.timeEstimateMinutes ?? null,
+      order: data.tasks.length,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const snapshot = data;
+    setData({
+      ...data,
+      tasks: [...data.tasks, tempTask],
+      effectivePermissions: {
+        ...data.effectivePermissions,
+        tasks: {
+          ...data.effectivePermissions.tasks,
+          [tempId]: data.effectivePermissions.lists[payload.listId] || 'edit',
+        },
+      },
+    });
+
+    try {
+      const res = (await api.createTask(data.currentUser.id, payload)) as unknown as
+        | { task?: Task }
+        | Task;
+      const realTask = (res as { task?: Task }).task || (res as Task);
+      setData((curr) =>
+        curr
+          ? {
+              ...curr,
+              tasks: curr.tasks.map((t) => (t.id === tempId ? realTask : t)),
+              effectivePermissions: {
+                ...curr.effectivePermissions,
+                tasks: {
+                  ...curr.effectivePermissions.tasks,
+                  [realTask.id]:
+                    curr.effectivePermissions.lists[realTask.listId] || 'edit',
+                },
+              },
+            }
+          : curr
+      );
+      showToast('Task created');
+    } catch (err) {
+      setData(snapshot);
+      showToast(err instanceof Error ? err.message : 'Failed to create task');
+    }
+  };
+
   if (loading && !data) {
     return (
       <div className="loading-screen">
@@ -345,11 +415,29 @@ export const App: React.FC = () => {
           onOpenBackendSettings={() => setBackendModalOpen(true)}
           theme={theme}
           onToggleTheme={toggleTheme}
-          onStopTimer={(timeLogId) =>
-            runMutation(async () => {
-              await api.stopTimer(data.currentUser.id, { id: timeLogId });
-            }, 'Timer stopped & logged')
-          }
+          onStopTimer={(timeLogId) => {
+            const now = new Date().toISOString();
+            return runOptimistic(
+              (prev) => ({
+                ...prev,
+                timeLogs: (prev.timeLogs || []).map((tl) =>
+                  tl.id === timeLogId
+                    ? {
+                        ...tl,
+                        isRunning: false,
+                        endTime: now,
+                        durationSeconds: Math.max(
+                          1,
+                          Math.round((Date.now() - new Date(tl.startTime).getTime()) / 1000)
+                        ),
+                      }
+                    : tl
+                ),
+              }),
+              () => api.stopTimer(data.currentUser.id, { id: timeLogId }),
+              'Timer stopped & logged'
+            );
+          }}
           onOpenTask={(taskId) => setSelectedTaskId(taskId)}
           onOpenStatuses={() => setStatusModalOpen(true)}
           onOpenColumns={() => setColumnsModalOpen(true)}
@@ -385,11 +473,7 @@ export const App: React.FC = () => {
                   'Task deleted'
                 )
               }
-              onQuickCreateTask={(payload) =>
-                runMutation(async () => {
-                  await api.createTask(data.currentUser.id, payload);
-                }, 'Task created')
-              }
+              onQuickCreateTask={createTaskOptimistic}
               onToggleSubtask={(subtaskId, completed) =>
                 runOptimistic(
                   (prev) => ({
@@ -428,11 +512,7 @@ export const App: React.FC = () => {
                   () => api.updateTask(data.currentUser.id, taskId, patch)
                 )
               }
-              onQuickCreateTask={(payload) =>
-                runMutation(async () => {
-                  await api.createTask(data.currentUser.id, payload);
-                }, 'Task created')
-              }
+              onQuickCreateTask={createTaskOptimistic}
             />
           )}
         </main>
@@ -465,11 +545,47 @@ export const App: React.FC = () => {
               'Task deleted'
             )
           }
-          onCreateSubtask={(taskId, title) =>
-            runMutation(async () => {
-              await api.createSubtask(data.currentUser.id, { taskId, title });
-            })
-          }
+          onCreateSubtask={(taskId, title) => {
+            const tempId = 'temp-sub-' + Date.now().toString(36);
+            return runOptimistic(
+              (prev) => ({
+                ...prev,
+                subtasks: [
+                  ...prev.subtasks,
+                  {
+                    id: tempId,
+                    taskId,
+                    title,
+                    status: 'TO DO',
+                    completed: false,
+                    assigneeId: null,
+                    priority: 'normal',
+                    dueDate: null,
+                    order: prev.subtasks.length,
+                    createdAt: new Date().toISOString(),
+                  },
+                ],
+              }),
+              async () => {
+                const res = (await api.createSubtask(data.currentUser.id, {
+                  taskId,
+                  title,
+                })) as unknown as { subtask?: typeof data.subtasks[number] };
+                if (res?.subtask) {
+                  setData((curr) =>
+                    curr
+                      ? {
+                          ...curr,
+                          subtasks: curr.subtasks.map((s) =>
+                            s.id === tempId ? res.subtask! : s
+                          ),
+                        }
+                      : curr
+                  );
+                }
+              }
+            );
+          }}
           onToggleSubtask={(subtaskId, completed) =>
             runOptimistic(
               (prev) => ({
@@ -490,11 +606,42 @@ export const App: React.FC = () => {
               () => api.deleteSubtask(data.currentUser.id, subtaskId)
             )
           }
-          onCreateChecklist={(taskId, title) =>
-            runMutation(async () => {
-              await api.createChecklist(data.currentUser.id, { taskId, title });
-            })
-          }
+          onCreateChecklist={(taskId, title) => {
+            const tempId = 'temp-chk-' + Date.now().toString(36);
+            return runOptimistic(
+              (prev) => ({
+                ...prev,
+                checklists: [
+                  ...prev.checklists,
+                  {
+                    id: tempId,
+                    taskId,
+                    title,
+                    completed: false,
+                    order: prev.checklists.length,
+                  },
+                ],
+              }),
+              async () => {
+                const res = (await api.createChecklist(data.currentUser.id, {
+                  taskId,
+                  title,
+                })) as unknown as { checklist?: typeof data.checklists[number] };
+                if (res?.checklist) {
+                  setData((curr) =>
+                    curr
+                      ? {
+                          ...curr,
+                          checklists: curr.checklists.map((c) =>
+                            c.id === tempId ? res.checklist! : c
+                          ),
+                        }
+                      : curr
+                  );
+                }
+              }
+            );
+          }}
           onToggleChecklist={(checklistId, completed) =>
             runOptimistic(
               (prev) => ({
@@ -515,15 +662,50 @@ export const App: React.FC = () => {
               () => api.deleteChecklist(data.currentUser.id, checklistId)
             )
           }
-          onCreateComment={(taskId, content) =>
-            runMutation(async () => {
-              await api.createComment(data.currentUser.id, { taskId, content });
-            })
-          }
+          onCreateComment={(taskId, content) => {
+            const tempId = 'temp-cmt-' + Date.now().toString(36);
+            return runOptimistic(
+              (prev) => ({
+                ...prev,
+                comments: [
+                  ...prev.comments,
+                  {
+                    id: tempId,
+                    taskId,
+                    userId: prev.currentUser.id,
+                    content,
+                    createdAt: new Date().toISOString(),
+                  },
+                ],
+              }),
+              async () => {
+                const res = (await api.createComment(data.currentUser.id, {
+                  taskId,
+                  content,
+                })) as unknown as { comment?: typeof data.comments[number] };
+                if (res?.comment) {
+                  setData((curr) =>
+                    curr
+                      ? {
+                          ...curr,
+                          comments: curr.comments.map((c) =>
+                            c.id === tempId ? res.comment! : c
+                          ),
+                        }
+                      : curr
+                  );
+                }
+              }
+            );
+          }}
           onDeleteComment={(commentId) =>
-            runMutation(async () => {
-              await api.deleteComment(data.currentUser.id, commentId);
-            })
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                comments: prev.comments.filter((c) => c.id !== commentId),
+              }),
+              () => api.deleteComment(data.currentUser.id, commentId)
+            )
           }
           onUpsertPermission={(userId, accessLevel) =>
             runMutation(async () => {
@@ -540,25 +722,132 @@ export const App: React.FC = () => {
               await api.deletePermission(data.currentUser.id, permissionId);
             }, 'Permission revoked')
           }
-          onStartTimer={(taskId) =>
-            runMutation(async () => {
-              await api.startTimer(data.currentUser.id, { taskId });
-            }, 'Timer started')
-          }
-          onStopTimer={(timeLogId) =>
-            runMutation(async () => {
-              await api.stopTimer(data.currentUser.id, { id: timeLogId });
-            }, 'Timer stopped & logged')
-          }
-          onLogTime={(taskId, durationSeconds, note) =>
-            runMutation(async () => {
-              await api.logTime(data.currentUser.id, { taskId, durationSeconds, note });
-            }, 'Time logged')
-          }
+          onStartTimer={(taskId) => {
+            const tempId = 'temp-tl-' + Date.now().toString(36);
+            const now = new Date().toISOString();
+            return runOptimistic(
+              (prev) => ({
+                ...prev,
+                timeLogs: [
+                  ...(prev.timeLogs || []).map((tl) =>
+                    tl.userId === prev.currentUser.id && tl.isRunning
+                      ? {
+                          ...tl,
+                          isRunning: false,
+                          endTime: now,
+                          durationSeconds: Math.max(
+                            1,
+                            Math.round((Date.now() - new Date(tl.startTime).getTime()) / 1000)
+                          ),
+                        }
+                      : tl
+                  ),
+                  {
+                    id: tempId,
+                    taskId,
+                    userId: prev.currentUser.id,
+                    startTime: now,
+                    endTime: null,
+                    durationSeconds: 0,
+                    note: '',
+                    isRunning: true,
+                    createdAt: now,
+                  },
+                ],
+              }),
+              async () => {
+                const res = await api.startTimer(data.currentUser.id, { taskId });
+                if (res?.timeLog) {
+                  setData((curr) =>
+                    curr
+                      ? {
+                          ...curr,
+                          timeLogs: (curr.timeLogs || []).map((tl) =>
+                            tl.id === tempId ? res.timeLog : tl
+                          ),
+                        }
+                      : curr
+                  );
+                }
+              },
+              'Timer started'
+            );
+          }}
+          onStopTimer={(timeLogId) => {
+            const now = new Date().toISOString();
+            return runOptimistic(
+              (prev) => ({
+                ...prev,
+                timeLogs: (prev.timeLogs || []).map((tl) =>
+                  tl.id === timeLogId
+                    ? {
+                        ...tl,
+                        isRunning: false,
+                        endTime: now,
+                        durationSeconds: Math.max(
+                          1,
+                          Math.round((Date.now() - new Date(tl.startTime).getTime()) / 1000)
+                        ),
+                      }
+                    : tl
+                ),
+              }),
+              () => api.stopTimer(data.currentUser.id, { id: timeLogId }),
+              'Timer stopped & logged'
+            );
+          }}
+          onLogTime={(taskId, durationSeconds, note) => {
+            const tempId = 'temp-tl-' + Date.now().toString(36);
+            const now = new Date().toISOString();
+            return runOptimistic(
+              (prev) => ({
+                ...prev,
+                timeLogs: [
+                  ...(prev.timeLogs || []),
+                  {
+                    id: tempId,
+                    taskId,
+                    userId: prev.currentUser.id,
+                    startTime: now,
+                    endTime: now,
+                    durationSeconds,
+                    note: note || '',
+                    isRunning: false,
+                    createdAt: now,
+                  },
+                ],
+              }),
+              async () => {
+                const res = await api.logTime(data.currentUser.id, {
+                  taskId,
+                  durationSeconds,
+                  note,
+                });
+                if (res?.timeLog) {
+                  setData((curr) =>
+                    curr
+                      ? {
+                          ...curr,
+                          timeLogs: (curr.timeLogs || []).map((tl) =>
+                            tl.id === tempId ? res.timeLog : tl
+                          ),
+                        }
+                      : curr
+                  );
+                }
+              },
+              'Time logged'
+            );
+          }}
           onDeleteTimeLog={(timeLogId) =>
-            runMutation(async () => {
-              await api.deleteTimeLog(data.currentUser.id, timeLogId);
-            }, 'Time entry deleted')
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                timeLogs: (prev.timeLogs || []).filter((tl) => tl.id !== timeLogId),
+              }),
+              () => api.deleteTimeLog(data.currentUser.id, timeLogId),
+              'Time entry deleted'
+            )
           }
         />
       )}
@@ -673,11 +962,7 @@ export const App: React.FC = () => {
             description: string;
             priority: TaskPriority;
             dueDate: string | null;
-          }) =>
-            runMutation(async () => {
-              await api.createTask(data.currentUser.id, payload);
-            }, 'Task created')
-          }
+          }) => createTaskOptimistic(payload)}
         />
       )}
 
