@@ -121,63 +121,85 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Current User & Role Switcher */}
-      <div className="user-switcher-wrap">
-        <button
-          className="user-switcher-btn"
-          onClick={() => setUserMenuOpen((o) => !o)}
-          title="Switch active user to test workspace permissions"
-        >
-          <Avatar user={currentUser} size="sm" />
-          <div className="user-switcher-meta">
-            <span className="user-switcher-name">{currentUser.name}</span>
-            <span className={`role-pill ${roleBadgeClass(currentUser.workspaceRole)}`}>
-              {roleLabel(currentUser.workspaceRole)}
-            </span>
-          </div>
-          <ChevronDown size={14} className="muted-icon" />
-        </button>
-        {data.authenticatedEmail && (
-          <div className="sso-badge" title={`Signed in via Google SSO as ${data.authenticatedEmail}`}>
-            Google SSO: {data.authenticatedEmail}
-          </div>
-        )}
-
-        {userMenuOpen && (
-          <div className="user-switcher-dropdown">
-            <div className="dropdown-header">Switch User (Test Permissions)</div>
-            {users.map((u) => (
-              <button
-                key={u.id}
-                className={`dropdown-user-item ${u.id === currentUser.id ? 'active' : ''}`}
-                onClick={() => {
-                  onSwitchUser(u.id);
-                  setUserMenuOpen(false);
-                }}
-              >
-                <Avatar user={u} size="xs" />
-                <div className="dropdown-user-text">
-                  <span className="dropdown-user-name">{u.name}</span>
-                  <span className="dropdown-user-email">{u.email}</span>
-                </div>
-                <span className={`role-pill ${roleBadgeClass(u.workspaceRole)}`}>
-                  {roleLabel(u.workspaceRole)}
-                </span>
-              </button>
-            ))}
-            <div className="dropdown-divider" />
+      {(() => {
+        const isDomainViewer = currentUser.id.startsWith('domain-viewer-');
+        const canPreviewSwitch =
+          !isDomainViewer &&
+          (!data.authenticatedEmail ||
+            currentUser.workspaceRole === 'owner' ||
+            currentUser.workspaceRole === 'admin');
+        return (
+          <div className="user-switcher-wrap">
             <button
-              className="dropdown-action-btn"
+              className="user-switcher-btn"
               onClick={() => {
-                setUserMenuOpen(false);
-                onOpenMembers();
+                if (canPreviewSwitch) setUserMenuOpen((o) => !o);
               }}
+              title={
+                isDomainViewer
+                  ? 'Domain View-Only access (ask an Admin to invite you for edit access)'
+                  : canPreviewSwitch
+                  ? 'Switch active user to test workspace permissions'
+                  : 'Signed in via Google SSO'
+              }
+              style={!canPreviewSwitch ? { cursor: 'default' } : undefined}
             >
-              <Users size={13} />
-              <span>Manage Members & Roles</span>
+              <Avatar user={currentUser} size="sm" />
+              <div className="user-switcher-meta">
+                <span className="user-switcher-name">{currentUser.name}</span>
+                <span className={`role-pill ${roleBadgeClass(currentUser.workspaceRole)}`}>
+                  {isDomainViewer ? 'Domain Viewer' : roleLabel(currentUser.workspaceRole)}
+                </span>
+              </div>
+              {canPreviewSwitch && <ChevronDown size={14} className="muted-icon" />}
             </button>
+            {data.authenticatedEmail && (
+              <div
+                className="sso-badge"
+                title={`Signed in via Google SSO as ${data.authenticatedEmail}`}
+              >
+                Google SSO: {data.authenticatedEmail}
+              </div>
+            )}
+
+            {userMenuOpen && canPreviewSwitch && (
+              <div className="user-switcher-dropdown">
+                <div className="dropdown-header">Switch User (Test Permissions)</div>
+                {users.map((u) => (
+                  <button
+                    key={u.id}
+                    className={`dropdown-user-item ${u.id === currentUser.id ? 'active' : ''}`}
+                    onClick={() => {
+                      onSwitchUser(u.id);
+                      setUserMenuOpen(false);
+                    }}
+                  >
+                    <Avatar user={u} size="xs" />
+                    <div className="dropdown-user-text">
+                      <span className="dropdown-user-name">{u.name}</span>
+                      <span className="dropdown-user-email">{u.email}</span>
+                    </div>
+                    <span className={`role-pill ${roleBadgeClass(u.workspaceRole)}`}>
+                      {roleLabel(u.workspaceRole)}
+                    </span>
+                  </button>
+                ))}
+                <div className="dropdown-divider" />
+                <button
+                  className="dropdown-action-btn"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    onOpenMembers();
+                  }}
+                >
+                  <Users size={13} />
+                  <span>Manage Members & Roles</span>
+                </button>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        );
+      })()}
 
       {/* Quick Links */}
       <div className="sidebar-section">

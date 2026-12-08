@@ -20,24 +20,56 @@ function getAuthenticatedEmail_() {
   }
 }
 
+function buildDomainViewer_(ssoEmail) {
+  var lower = String(ssoEmail || '').toLowerCase();
+  var localPart = ssoEmail.split('@')[0] || 'Viewer';
+  var initials = localPart.slice(0, 2).toUpperCase();
+  return {
+    id: 'domain-viewer-' + lower,
+    name: localPart + ' (Viewer)',
+    email: ssoEmail,
+    avatarColor: '#64748B',
+    initials: initials || 'DV',
+    workspaceRole: 'guest',
+    createdAt: '',
+    isDomainViewer: true
+  };
+}
+
 function resolveUser_(state, userId) {
   if (!state.users || state.users.length === 0) return null;
-  if (userId) {
-    for (var i = 0; i < state.users.length; i++) {
-      if (state.users[i].id === userId) return state.users[i];
-    }
-    return null;
-  }
+
   var ssoEmail = getAuthenticatedEmail_();
+  var ssoUser = null;
   if (ssoEmail) {
     var lowerSso = ssoEmail.toLowerCase();
     for (var k = 0; k < state.users.length; k++) {
       if (state.users[k].email && state.users[k].email.toLowerCase() === lowerSso) {
-        return state.users[k];
+        ssoUser = state.users[k];
+        break;
       }
     }
+    // Uninvited domain user: always treat as read-only Domain Viewer (never Owner)
+    if (!ssoUser) {
+      return buildDomainViewer_(ssoEmail);
+    }
+    // Invited Member or Guest: locked to their own SSO account
+    if (ssoUser.workspaceRole !== 'owner' && ssoUser.workspaceRole !== 'admin') {
+      return ssoUser;
+    }
+    // Owner/Admin may use the sidebar switcher to preview another user's view
+    if (userId) {
+      var target = findById_(state.users, userId);
+      if (target) return target;
+    }
+    return ssoUser;
   }
-  // Default to workspace owner if no userId or matching SSO email
+
+  if (userId) {
+    var byId = findById_(state.users, userId);
+    if (byId) return byId;
+    return null;
+  }
   for (var j = 0; j < state.users.length; j++) {
     if (state.users[j].workspaceRole === 'owner') return state.users[j];
   }
@@ -135,6 +167,15 @@ function getEffectiveAccess_(state, user, entityType, entityId) {
       return 'full_edit';
     }
     return null;
+  }
+
+  // Uninvited Domain Viewer: view_only on non-private items; Private items remain hidden
+  if (user.isDomainViewer) {
+    var privLayer =
+      (space && space.isPrivate) ||
+      (folder && folder.isPrivate) ||
+      (list && list.isPrivate);
+    return privLayer ? null : 'view_only';
   }
 
   // Guest: ONLY sees items explicitly shared with them (or inherited from a shared parent)
