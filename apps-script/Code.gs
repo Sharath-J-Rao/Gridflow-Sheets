@@ -10,14 +10,14 @@
 
 var SHEET_SCHEMAS = {
   Users: ['id', 'name', 'email', 'avatarColor', 'initials', 'workspaceRole', 'createdAt'],
-  Workspaces: ['id', 'name', 'color', 'ownerId', 'createdAt'],
+  Workspaces: ['id', 'name', 'color', 'ownerId', 'createdAt', 'columns'],
   Spaces: ['id', 'workspaceId', 'name', 'color', 'icon', 'isPrivate', 'ownerId', 'statuses', 'order', 'createdAt'],
   Folders: ['id', 'spaceId', 'name', 'isPrivate', 'ownerId', 'order', 'createdAt'],
   Lists: ['id', 'spaceId', 'folderId', 'name', 'description', 'isPrivate', 'ownerId', 'order', 'createdAt'],
   Tasks: [
     'id', 'listId', 'spaceId', 'folderId', 'title', 'description', 'status',
     'priority', 'assigneeIds', 'creatorId', 'dueDate', 'startDate', 'tags',
-    'timeEstimateMinutes', 'order', 'createdAt', 'updatedAt'
+    'timeEstimateMinutes', 'order', 'createdAt', 'updatedAt', 'customFields'
   ],
   Subtasks: ['id', 'taskId', 'title', 'status', 'completed', 'assigneeId', 'priority', 'dueDate', 'order', 'createdAt'],
   Checklists: ['id', 'taskId', 'title', 'completed', 'order'],
@@ -28,9 +28,19 @@ var SHEET_SCHEMAS = {
 };
 
 var JSON_FIELDS = {
+  Workspaces: ['columns'],
   Spaces: ['statuses'],
-  Tasks: ['assigneeIds', 'tags']
+  Tasks: ['assigneeIds', 'tags', 'customFields']
 };
+
+var DEFAULT_COLUMNS = [
+  { id: 'col-assignee', name: 'Assignee', kind: 'builtin', builtInKey: 'assignee', visible: true, order: 0 },
+  { id: 'col-dueDate', name: 'Due Date', kind: 'builtin', builtInKey: 'dueDate', visible: true, order: 1 },
+  { id: 'col-priority', name: 'Priority', kind: 'builtin', builtInKey: 'priority', visible: true, order: 2 },
+  { id: 'col-status', name: 'Status', kind: 'builtin', builtInKey: 'status', visible: true, order: 3 },
+  { id: 'col-timeTracked', name: 'Time', kind: 'builtin', builtInKey: 'timeTracked', visible: true, order: 4 },
+  { id: 'col-tags', name: 'Tags', kind: 'builtin', builtInKey: 'tags', visible: false, order: 5 }
+];
 
 var BOOLEAN_FIELDS = {
   Spaces: ['isPrivate'],
@@ -135,7 +145,7 @@ function doPost(e) {
     }
 
     ensureSchema_();
-    var state = loadState_();
+    var state = loadStateForAction_(action);
     var currentUser = resolveUser_(state, userId);
     if (!currentUser) {
       return jsonResponse_({ error: 'Unauthorized: user not found', status: 401 });
@@ -193,8 +203,7 @@ function gasApi(action, userId, payload) {
         return JSON.stringify(handleInitSheetAction_(userId, payload || {}));
       }
 
-      ensureSchema_();
-      var state = loadState_();
+      var state = loadStateForAction_(action);
       var currentUser = resolveUser_(state, userId);
       if (!currentUser) {
         return JSON.stringify({ error: 'Unauthorized: user not found', status: 401 });
@@ -320,6 +329,11 @@ function dispatchPostAction_(state, currentUser, action, payload) {
     case 'deleteTimeLog':
       return handleDeleteTimeLog_(state, currentUser, payload);
 
+    case 'updateColumns':
+      return handleUpdateColumns_(state, currentUser, payload);
+    case 'renameSpreadsheet':
+      return handleRenameSpreadsheet_(state, currentUser, payload);
+
     default:
       throw createHttpError_('Unknown POST action: ' + action, 400);
   }
@@ -375,16 +389,30 @@ function ensureSchema_() {
     initSheet(false);
     return;
   }
-  // Ensure any missing tabs are created
+  // Ensure any missing tabs or missing trailing columns are created
+  var existingSheets = {};
+  var allSheets = ss.getSheets();
+  for (var s = 0; s < allSheets.length; s++) {
+    existingSheets[allSheets[s].getName()] = allSheets[s];
+  }
   var sheetNames = Object.keys(SHEET_SCHEMAS);
   for (var i = 0; i < sheetNames.length; i++) {
     var name = sheetNames[i];
-    if (!ss.getSheetByName(name)) {
-      var sheet = ss.insertSheet(name);
-      var headers = SHEET_SCHEMAS[name];
+    var headers = SHEET_SCHEMAS[name];
+    var sheet = existingSheets[name];
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
       sheet.appendRow(headers);
       sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
       sheet.setFrozenRows(1);
+    } else if (sheet.getLastColumn() < headers.length) {
+      var startCol = sheet.getLastColumn() + 1;
+      var missing = headers.slice(startCol - 1);
+      if (missing.length > 0) {
+        var rng = sheet.getRange(1, startCol, 1, missing.length);
+        rng.setValues([missing]);
+        rng.setFontWeight('bold');
+      }
     }
   }
 }
@@ -961,13 +989,62 @@ function loadState_() {
   };
 }
 
+function loadStateForAction_(action) {
+  var ss = getSpreadsheet_();
+  var core = {
+    users: readTable_(ss, 'Users'),
+    workspaces: [],
+    spaces: readTable_(ss, 'Spaces'),
+    folders: readTable_(ss, 'Folders'),
+    lists: readTable_(ss, 'Lists'),
+    tasks: [],
+    subtasks: [],
+    checklists: [],
+    comments: [],
+    permissions: readTable_(ss, 'Permissions'),
+    activities: [],
+    timeLogs: []
+  };
+
+  if (action === 'updateColumns' || action === 'createSpace') {
+    core.workspaces = readTable_(ss, 'Workspaces');
+  }
+  if (
+    action === 'createTask' || action === 'updateTask' || action === 'deleteTask' ||
+    action === 'updateSpace' || action === 'deleteSpace' || action === 'deleteFolder' || action === 'deleteList' ||
+    action === 'createSubtask' || action === 'createChecklist' || action === 'createComment' ||
+    action === 'startTimer' || action === 'logTime'
+  ) {
+    core.tasks = readTable_(ss, 'Tasks');
+  }
+  if (action === 'updateSubtask' || action === 'deleteSubtask' || action === 'deleteTask' || action === 'deleteList' || action === 'deleteFolder' || action === 'deleteSpace') {
+    core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
+    core.subtasks = readTable_(ss, 'Subtasks');
+  }
+  if (action === 'updateChecklist' || action === 'deleteChecklist' || action === 'deleteTask') {
+    core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
+    core.checklists = readTable_(ss, 'Checklists');
+  }
+  if (action === 'deleteComment' || action === 'deleteTask') {
+    core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
+    core.comments = readTable_(ss, 'Comments');
+  }
+  if (action === 'startTimer' || action === 'stopTimer' || action === 'deleteTimeLog' || action === 'deleteTask') {
+    core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
+    core.timeLogs = readTable_(ss, 'TimeLogs');
+  }
+  return core;
+}
+
 function readTable_(ss, tableName) {
   var sheet = ss.getSheetByName(tableName);
   if (!sheet || sheet.getLastRow() <= 1) {
     return [];
   }
   var headers = SHEET_SCHEMAS[tableName];
-  var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).getValues();
+  var colsToRead = Math.min(sheet.getLastColumn(), headers.length);
+  if (colsToRead <= 0) return [];
+  var data = sheet.getRange(2, 1, sheet.getLastRow() - 1, colsToRead).getValues();
   var results = [];
   for (var i = 0; i < data.length; i++) {
     var row = data[i];
@@ -999,14 +1076,15 @@ function rowToObject_(tableName, headers, row) {
     }
 
     if (jsonCols.indexOf(key) !== -1) {
+      var fallback = key === 'customFields' ? {} : [];
       if (typeof val === 'string' && val.trim() !== '') {
         try {
           obj[key] = JSON.parse(val);
         } catch (_) {
-          obj[key] = [];
+          obj[key] = fallback;
         }
       } else {
-        obj[key] = Array.isArray(val) ? val : [];
+        obj[key] = (val && typeof val === 'object') ? val : fallback;
       }
     } else if (boolCols.indexOf(key) !== -1) {
       obj[key] = val === true || val === 'true' || val === 'TRUE';
@@ -1034,7 +1112,8 @@ function objectToRow_(tableName, obj) {
     var key = headers[i];
     var val = obj[key];
     if (jsonCols.indexOf(key) !== -1) {
-      row.push(JSON.stringify(val !== undefined && val !== null ? val : []));
+      var jsonFallback = key === 'customFields' ? {} : [];
+      row.push(JSON.stringify(val !== undefined && val !== null ? val : jsonFallback));
     } else if (val === null || val === undefined) {
       row.push('');
     } else {
@@ -1379,16 +1458,22 @@ function buildBootstrapPayload_(state, currentUser) {
     return access === 'full_edit';
   });
 
+  var ws = state.workspaces[0] || {
+    id: 'ws-1',
+    name: 'GridFlow HQ',
+    color: '#7B68EE',
+    ownerId: currentUser.id,
+    columns: DEFAULT_COLUMNS,
+    createdAt: nowIso_()
+  };
+  if (!Array.isArray(ws.columns) || ws.columns.length === 0) {
+    ws.columns = DEFAULT_COLUMNS;
+  }
+
   return {
     currentUser: currentUser,
     users: state.users,
-    workspace: state.workspaces[0] || {
-      id: 'ws-1',
-      name: 'GridFlow HQ',
-      color: '#7B68EE',
-      ownerId: currentUser.id,
-      createdAt: nowIso_()
-    },
+    workspace: ws,
     spaces: visibleSpaces,
     folders: visibleFolders,
     lists: visibleLists,
@@ -1496,12 +1581,43 @@ function handleUpdateSpace_(state, currentUser, payload) {
   if (!space) throw createHttpError_('Space not found', 404);
   requireAccess_(state, currentUser, 'space', space.id, 'full_edit', 'updating space');
 
+  var oldStatuses = Array.isArray(space.statuses) ? space.statuses : [];
+
   if (payload.name !== undefined) space.name = String(payload.name).trim();
   if (payload.color !== undefined) space.color = payload.color;
   if (payload.icon !== undefined) space.icon = payload.icon;
   if (payload.isPrivate !== undefined) space.isPrivate = Boolean(payload.isPrivate);
-  if (payload.statuses !== undefined) space.statuses = payload.statuses;
   if (payload.order !== undefined) space.order = Number(payload.order);
+
+  if (Array.isArray(payload.statuses) && payload.statuses.length > 0) {
+    space.statuses = payload.statuses;
+    // Migrate task statuses if a status was renamed or deleted
+    var newById = {};
+    var validNames = {};
+    for (var i = 0; i < space.statuses.length; i++) {
+      newById[space.statuses[i].id] = space.statuses[i].name;
+      validNames[space.statuses[i].name] = true;
+    }
+    var renameMap = {};
+    for (var j = 0; j < oldStatuses.length; j++) {
+      var os = oldStatuses[j];
+      if (newById[os.id] && newById[os.id] !== os.name) {
+        renameMap[os.name] = newById[os.id];
+      }
+    }
+    var fallbackStatus = space.statuses[0].name;
+    for (var t = 0; t < state.tasks.length; t++) {
+      var task = state.tasks[t];
+      if (task.spaceId !== space.id) continue;
+      if (renameMap[task.status]) {
+        task.status = renameMap[task.status];
+        updateRowObj_('Tasks', task.id, task);
+      } else if (!validNames[task.status]) {
+        task.status = fallbackStatus;
+        updateRowObj_('Tasks', task.id, task);
+      }
+    }
+  }
 
   updateRowObj_('Spaces', space.id, space);
   return { space: space };
@@ -1696,6 +1812,7 @@ function handleCreateTask_(state, currentUser, payload) {
     dueDate: payload.dueDate || null,
     startDate: payload.startDate || null,
     tags: Array.isArray(payload.tags) ? payload.tags : [],
+    customFields: (payload.customFields && typeof payload.customFields === 'object') ? payload.customFields : {},
     timeEstimateMinutes: payload.timeEstimateMinutes !== undefined && payload.timeEstimateMinutes !== null
       ? Number(payload.timeEstimateMinutes)
       : null,
@@ -1723,6 +1840,9 @@ function handleUpdateTask_(state, currentUser, payload) {
   if (payload.dueDate !== undefined) task.dueDate = payload.dueDate || null;
   if (payload.startDate !== undefined) task.startDate = payload.startDate || null;
   if (payload.tags !== undefined) task.tags = Array.isArray(payload.tags) ? payload.tags : [];
+  if (payload.customFields !== undefined && payload.customFields && typeof payload.customFields === 'object') {
+    task.customFields = payload.customFields;
+  }
   if (payload.timeEstimateMinutes !== undefined) {
     task.timeEstimateMinutes = payload.timeEstimateMinutes !== null ? Number(payload.timeEstimateMinutes) : null;
   }
@@ -2048,6 +2168,34 @@ function handleDeleteTimeLog_(state, currentUser, payload) {
 
   deleteRowsWhere_('TimeLogs', function (tl) { return tl.id === entry.id; });
   return { deletedId: entry.id };
+}
+
+function handleUpdateColumns_(state, currentUser, payload) {
+  if (currentUser.workspaceRole !== 'owner' && currentUser.workspaceRole !== 'admin') {
+    throw createHttpError_('Forbidden: Only Owners and Admins can modify workspace columns', 403);
+  }
+  var columns = Array.isArray(payload.columns) ? payload.columns : null;
+  if (!columns || columns.length === 0) {
+    throw createHttpError_('Columns array is required', 400);
+  }
+  var ws = state.workspaces[0];
+  if (!ws) {
+    throw createHttpError_('Workspace not found', 404);
+  }
+  ws.columns = columns;
+  updateRowObj_('Workspaces', ws.id, ws);
+  return { columns: ws.columns };
+}
+
+function handleRenameSpreadsheet_(state, currentUser, payload) {
+  if (currentUser.workspaceRole !== 'owner' && currentUser.workspaceRole !== 'admin') {
+    throw createHttpError_('Forbidden: Only Owners and Admins can rename the Google Sheet', 403);
+  }
+  var name = String(payload.name || '').trim();
+  if (!name) throw createHttpError_('Spreadsheet name is required', 400);
+  var ss = getSpreadsheet_();
+  ss.rename(name);
+  return { spreadsheetName: ss.getName() };
 }
 
 // ============================================================================

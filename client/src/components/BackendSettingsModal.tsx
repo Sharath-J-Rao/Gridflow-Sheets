@@ -23,6 +23,7 @@ export const BackendSettingsModal: React.FC<BackendSettingsModalProps> = ({
   const [directCfg, setDirectCfg] = useState<DirectConnectionConfig>(() =>
     getDirectConnectionConfig()
   );
+  const [sheetName, setSheetName] = useState('GridFlow Database');
   const [testing, setTesting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(
@@ -90,6 +91,26 @@ export const BackendSettingsModal: React.FC<BackendSettingsModalProps> = ({
     }
   };
 
+  const handleRenameSheet = async () => {
+    if (!sheetName.trim()) return;
+    setSaving(true);
+    setStatusMsg(null);
+    try {
+      const res = await api.renameSpreadsheet(currentUserId, sheetName.trim());
+      setStatusMsg({
+        type: 'ok',
+        text: `Google Sheet renamed to "${res.spreadsheetName}".`,
+      });
+    } catch (err) {
+      setStatusMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to rename Google Sheet.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-card modal-lg" onClick={(e) => e.stopPropagation()}>
@@ -112,12 +133,34 @@ export const BackendSettingsModal: React.FC<BackendSettingsModalProps> = ({
 
         <div className="modal-body">
           {hostedInAppsScript ? (
-            <div className="alert-success">
-              <CheckCircle2 size={15} />
-              <span>
-                Connected directly to your bound Google Sheet via <code>google.script.run</code>.
-              </span>
-            </div>
+            <>
+              <div className="alert-success">
+                <CheckCircle2 size={15} />
+                <span>
+                  Connected directly to your bound Google Sheet via <code>google.script.run</code>.
+                </span>
+              </div>
+              <div className="form-group">
+                <label className="form-label">Google Sheet Name</label>
+                <div className="url-test-row">
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={sheetName}
+                    onChange={(e) => setSheetName(e.target.value)}
+                    placeholder="GridFlow Database"
+                  />
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={handleRenameSheet}
+                    disabled={saving}
+                  >
+                    Rename Sheet
+                  </button>
+                </div>
+              </div>
+            </>
           ) : (
             <div className="form-group">
               <label className="form-label">Google Apps Script Web App URL</label>

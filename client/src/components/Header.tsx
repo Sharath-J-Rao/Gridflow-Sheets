@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Clock,
+  Columns,
   Database,
   Kanban,
   List as ListIcon,
@@ -11,6 +12,7 @@ import {
   Share2,
   Square,
   Sun,
+  Tag,
 } from 'lucide-react';
 import { formatClock, getElapsedSeconds } from '../utils/time';
 import {
@@ -46,6 +48,8 @@ interface HeaderProps {
   onToggleTheme: () => void;
   onStopTimer: (timeLogId: string) => Promise<void>;
   onOpenTask: (taskId: string) => void;
+  onOpenStatuses: () => void;
+  onOpenColumns: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -65,6 +69,8 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleTheme,
   onStopTimer,
   onOpenTask,
+  onOpenStatuses,
+  onOpenColumns,
 }) => {
   const activeTimer = (data.timeLogs || []).find(
     (tl) => tl.userId === data.currentUser.id && tl.isRunning
@@ -303,6 +309,26 @@ export const Header: React.FC<HeaderProps> = ({
               <option value="assignee">Assignee</option>
             </select>
           </div>
+
+          <button
+            type="button"
+            className="btn-ghost-sm"
+            onClick={onOpenStatuses}
+            title="Add, edit, or remove status tags"
+          >
+            <Tag size={13} />
+            <span>Statuses</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn-ghost-sm"
+            onClick={onOpenColumns}
+            title="Customize columns & add custom fields"
+          >
+            <Columns size={13} />
+            <span>Columns</span>
+          </button>
         </div>
 
         <button

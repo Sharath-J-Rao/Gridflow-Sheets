@@ -16,11 +16,33 @@ export interface User {
   createdAt: string;
 }
 
+export type BuiltInColumnKey =
+  | 'assignee'
+  | 'dueDate'
+  | 'priority'
+  | 'status'
+  | 'timeTracked'
+  | 'tags';
+
+export type CustomColumnType = 'text' | 'number' | 'select' | 'date' | 'checkbox' | 'url';
+
+export interface ColumnDef {
+  id: string;
+  name: string;
+  kind: 'builtin' | 'custom';
+  builtInKey?: BuiltInColumnKey;
+  customType?: CustomColumnType;
+  options?: string[];
+  visible: boolean;
+  order: number;
+}
+
 export interface Workspace {
   id: string;
   name: string;
   color: string;
   ownerId: string;
+  columns?: ColumnDef[];
   createdAt: string;
 }
 
@@ -110,6 +132,7 @@ export interface Task {
   dueDate: string | null;
   startDate: string | null;
   tags: string[];
+  customFields?: Record<string, string | number | boolean>;
   timeEstimateMinutes: number | null;
   order: number;
   createdAt: string;

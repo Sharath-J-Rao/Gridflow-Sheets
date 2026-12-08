@@ -1,0 +1,231 @@
+import React, { useState } from 'react';
+import { ArrowDown, ArrowUp, Columns, Eye, EyeOff, Plus, Trash2, X } from 'lucide-react';
+import { BootstrapPayload, ColumnDef, CustomColumnType } from '../types';
+
+interface ColumnsModalProps {
+  data: BootstrapPayload;
+  onClose: () => void;
+  onSaveColumns: (columns: ColumnDef[]) => Promise<void>;
+}
+
+export const ColumnsModal: React.FC<ColumnsModalProps> = ({
+  data,
+  onClose,
+  onSaveColumns,
+}) => {
+  const canManage =
+    data.currentUser.workspaceRole === 'owner' ||
+    data.currentUser.workspaceRole === 'admin';
+
+  const [columns, setColumns] = useState<ColumnDef[]>(() =>
+    [...(data.workspace.columns || [])].sort((a, b) => a.order - b.order)
+  );
+  const [newName, setNewName] = useState('');
+  const [newType, setNewType] = useState<CustomColumnType>('text');
+  const [newOptions, setNewOptions] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleAdd = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newName.trim();
+    if (!trimmed) return;
+    const opts =
+      newType === 'select'
+        ? newOptions
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined;
+    setColumns((prev) => [
+      ...prev,
+      {
+        id: 'col-' + Date.now().toString(36),
+        name: trimmed,
+        kind: 'custom',
+        customType: newType,
+        options: opts && opts.length > 0 ? opts : undefined,
+        visible: true,
+        order: prev.length,
+      },
+    ]);
+    setNewName('');
+    setNewOptions('');
+  };
+
+  const move = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= columns.length) return;
+    setColumns((prev) => {
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(target, 0, item);
+      return next.map((c, i) => ({ ...c, order: i }));
+    });
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      const normalized = columns.map((c, i) => ({
+        ...c,
+        name: c.name.trim() || 'Column',
+        order: i,
+      }));
+      await onSaveColumns(normalized);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card modal-lg" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div className="modal-title-wrap">
+            <Columns size={18} className="accent-icon" />
+            <div>
+              <h3>Customize List Columns</h3>
+              <p className="modal-subtitle">
+                Show, hide, rename, reorder built-in columns or add custom fields
+              </p>
+            </div>
+          </div>
+          <button className="icon-btn" onClick={onClose}>
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="modal-body">
+          {!canManage && (
+            <div className="muted-text">
+              Only Owners and Admins can save workspace column changes.
+            </div>
+          )}
+
+          <div className="config-list">
+            {columns.map((col, idx) => (
+              <div key={col.id} className="config-row">
+                <button
+                  type="button"
+                  className="icon-btn-xs"
+                  disabled={!canManage}
+                  onClick={() =>
+                    setColumns((prev) =>
+                      prev.map((x) =>
+                        x.id === col.id ? { ...x, visible: !x.visible } : x
+                      )
+                    )
+                  }
+                  title={col.visible ? 'Hide column' : 'Show column'}
+                >
+                  {col.visible ? <Eye size={14} /> : <EyeOff size={14} />}
+                </button>
+                <input
+                  type="text"
+                  className="form-input"
+                  disabled={!canManage}
+                  value={col.name}
+                  onChange={(e) =>
+                    setColumns((prev) =>
+                      prev.map((x) =>
+                        x.id === col.id ? { ...x, name: e.target.value } : x
+                      )
+                    )
+                  }
+                />
+                <span className="col-type-pill">
+                  {col.kind === 'builtin' ? 'Built-in' : col.customType || 'text'}
+                </span>
+                <button
+                  type="button"
+                  className="icon-btn-xs"
+                  disabled={!canManage || idx === 0}
+                  onClick={() => move(idx, -1)}
+                  title="Move up"
+                >
+                  <ArrowUp size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn-xs"
+                  disabled={!canManage || idx === columns.length - 1}
+                  onClick={() => move(idx, 1)}
+                  title="Move down"
+                >
+                  <ArrowDown size={13} />
+                </button>
+                {col.kind === 'custom' && canManage && (
+                  <button
+                    type="button"
+                    className="icon-btn-xs danger"
+                    onClick={() =>
+                      setColumns((prev) => prev.filter((x) => x.id !== col.id))
+                    }
+                    title="Delete custom column"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {canManage && (
+            <form className="inline-create-form" onSubmit={handleAdd}>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="New column name (e.g. Story Points, Sprint)"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+              <select
+                className="filter-select"
+                value={newType}
+                onChange={(e) => setNewType(e.target.value as CustomColumnType)}
+              >
+                <option value="text">Text</option>
+                <option value="number">Number</option>
+                <option value="select">Dropdown</option>
+                <option value="date">Date</option>
+                <option value="checkbox">Checkbox</option>
+                <option value="url">URL</option>
+              </select>
+              {newType === 'select' && (
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="Options (comma separated)"
+                  value={newOptions}
+                  onChange={(e) => setNewOptions(e.target.value)}
+                />
+              )}
+              <button type="submit" className="btn-secondary">
+                <Plus size={14} />
+                <span>Add</span>
+              </button>
+            </form>
+          )}
+
+          <div className="modal-footer-actions">
+            <div className="spacer" />
+            <button type="button" className="btn-secondary" onClick={onClose}>
+              Cancel
+            </button>
+            {canManage && (
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={handleSave}
+                disabled={saving}
+              >
+                {saving ? 'Saving...' : 'Save Columns'}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

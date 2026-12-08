@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Circle,
+  Clock,
   GitBranch,
   MessageSquare,
   Plus,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   BootstrapPayload,
+  ColumnDef,
   GroupBy,
   Task,
   TaskPriority,
@@ -25,6 +27,7 @@ import {
 } from '../utils/constants';
 import { getAvailableStatuses, groupTasks } from '../utils/grouping';
 import { canEdit, canFullEdit } from '../utils/permissions';
+import { formatDurationShort, getElapsedSeconds } from '../utils/time';
 import { AvatarStack } from './Avatar';
 import { PriorityFlag } from './PriorityFlag';
 
@@ -68,6 +71,19 @@ export const ListView: React.FC<ListViewProps> = ({
 
   const groups = groupTasks(tasks, groupBy, data, activeSpaceId);
   const allStatuses = getAvailableStatuses(data, activeSpaceId);
+  const visibleColumns: ColumnDef[] = (
+    data.workspace.columns && data.workspace.columns.length > 0
+      ? data.workspace.columns
+      : [
+          { id: 'col-assignee', name: 'Assignee', kind: 'builtin', builtInKey: 'assignee', visible: true, order: 0 },
+          { id: 'col-dueDate', name: 'Due Date', kind: 'builtin', builtInKey: 'dueDate', visible: true, order: 1 },
+          { id: 'col-priority', name: 'Priority', kind: 'builtin', builtInKey: 'priority', visible: true, order: 2 },
+          { id: 'col-status', name: 'Status', kind: 'builtin', builtInKey: 'status', visible: true, order: 3 },
+          { id: 'col-timeTracked', name: 'Time', kind: 'builtin', builtInKey: 'timeTracked', visible: true, order: 4 },
+        ] as ColumnDef[]
+  )
+    .filter((c) => c.visible)
+    .sort((a, b) => a.order - b.order);
 
   const toggleGroup = (key: string) => {
     setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -139,10 +155,11 @@ export const ListView: React.FC<ListViewProps> = ({
               <div className="list-table">
                 <div className="list-table-head">
                   <div className="col-name">NAME</div>
-                  <div className="col-assignee">ASSIGNEE</div>
-                  <div className="col-due">DUE DATE</div>
-                  <div className="col-priority">PRIORITY</div>
-                  <div className="col-status">STATUS</div>
+                  {visibleColumns.map((col) => (
+                    <div key={col.id} className="col-dyn">
+                      {col.name.toUpperCase()}
+                    </div>
+                  ))}
                   <div className="col-actions"></div>
                 </div>
 
@@ -219,84 +236,208 @@ export const ListView: React.FC<ListViewProps> = ({
                           ))}
                         </div>
 
-                        <div className="col-assignee">
-                          <AvatarStack users={assignees} />
-                        </div>
-
-                        <div className="col-due">
-                          {task.dueDate ? (
-                            <span className={`due-text ${overdue ? 'overdue' : ''}`}>
-                              <Calendar size={12} />
-                              {formatShortDate(task.dueDate)}
-                            </span>
-                          ) : (
-                            <span className="muted-dash">—</span>
-                          )}
-                        </div>
-
-                        <div
-                          className="col-priority"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {editable ? (
-                            <select
-                              className="inline-select"
-                              aria-label="Task priority"
-                              value={task.priority}
-                              style={{
-                                color:
-                                  PRIORITY_CONFIG[task.priority]?.color || '#64748B',
-                              }}
-                              onChange={(e) =>
-                                onUpdateTask(task.id, {
-                                  priority: e.target.value as TaskPriority,
-                                })
+                        {visibleColumns.map((col) => {
+                          if (col.kind === 'builtin') {
+                            switch (col.builtInKey) {
+                              case 'assignee':
+                                return (
+                                  <div key={col.id} className="col-dyn">
+                                    <AvatarStack users={assignees} />
+                                  </div>
+                                );
+                              case 'dueDate':
+                                return (
+                                  <div
+                                    key={col.id}
+                                    className="col-dyn"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {editable ? (
+                                      <input
+                                        type="date"
+                                        className={`inline-date-input ${overdue ? 'overdue' : ''}`}
+                                        value={task.dueDate || ''}
+                                        onChange={(e) =>
+                                          onUpdateTask(task.id, {
+                                            dueDate: e.target.value || null,
+                                          })
+                                        }
+                                      />
+                                    ) : task.dueDate ? (
+                                      <span className={`due-text ${overdue ? 'overdue' : ''}`}>
+                                        <Calendar size={12} />
+                                        {formatShortDate(task.dueDate)}
+                                      </span>
+                                    ) : (
+                                      <span className="muted-dash">—</span>
+                                    )}
+                                  </div>
+                                );
+                              case 'priority':
+                                return (
+                                  <div
+                                    key={col.id}
+                                    className="col-dyn"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {editable ? (
+                                      <select
+                                        className="inline-select"
+                                        aria-label="Task priority"
+                                        value={task.priority}
+                                        style={{
+                                          color:
+                                            PRIORITY_CONFIG[task.priority]?.color || '#64748B',
+                                        }}
+                                        onChange={(e) =>
+                                          onUpdateTask(task.id, {
+                                            priority: e.target.value as TaskPriority,
+                                          })
+                                        }
+                                      >
+                                        {PRIORITY_ORDER.map((p) => (
+                                          <option key={p} value={p}>
+                                            {PRIORITY_CONFIG[p].label}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    ) : (
+                                      <PriorityFlag priority={task.priority} showLabel />
+                                    )}
+                                  </div>
+                                );
+                              case 'status':
+                                return (
+                                  <div
+                                    key={col.id}
+                                    className="col-dyn"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    {editable ? (
+                                      <select
+                                        className="inline-status-select"
+                                        aria-label="Task status"
+                                        value={task.status}
+                                        style={{
+                                          backgroundColor: statusDef?.color || '#87909E',
+                                        }}
+                                        onChange={(e) =>
+                                          onUpdateTask(task.id, { status: e.target.value })
+                                        }
+                                      >
+                                        {allStatuses.map((s) => (
+                                          <option key={s.id} value={s.name}>
+                                            {s.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    ) : (
+                                      <span
+                                        className="status-pill-sm"
+                                        style={{
+                                          backgroundColor: statusDef?.color || '#87909E',
+                                        }}
+                                      >
+                                        {task.status}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              case 'timeTracked': {
+                                const secs = (data.timeLogs || [])
+                                  .filter((tl) => tl.taskId === task.id)
+                                  .reduce((acc, tl) => acc + getElapsedSeconds(tl), 0);
+                                return (
+                                  <div key={col.id} className="col-dyn">
+                                    {secs > 0 ? (
+                                      <span className="meta-chip">
+                                        <Clock size={11} />
+                                        {formatDurationShort(secs)}
+                                      </span>
+                                    ) : (
+                                      <span className="muted-dash">—</span>
+                                    )}
+                                  </div>
+                                );
                               }
-                            >
-                              {PRIORITY_ORDER.map((p) => (
-                                <option key={p} value={p}>
-                                  {PRIORITY_CONFIG[p].label}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <PriorityFlag priority={task.priority} showLabel />
-                          )}
-                        </div>
+                              case 'tags':
+                                return (
+                                  <div key={col.id} className="col-dyn">
+                                    {task.tags.length > 0 ? (
+                                      <span className="tag-pill">{task.tags.join(', ')}</span>
+                                    ) : (
+                                      <span className="muted-dash">—</span>
+                                    )}
+                                  </div>
+                                );
+                              default:
+                                return <div key={col.id} className="col-dyn">—</div>;
+                            }
+                          }
 
-                        <div
-                          className="col-status"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {editable ? (
-                            <select
-                              className="inline-status-select"
-                              aria-label="Task status"
-                              value={task.status}
-                              style={{
-                                backgroundColor: statusDef?.color || '#87909E',
-                              }}
-                              onChange={(e) =>
-                                onUpdateTask(task.id, { status: e.target.value })
-                              }
+                          const cfVal = task.customFields?.[col.id];
+                          const updateCf = (val: string | number | boolean) =>
+                            onUpdateTask(task.id, {
+                              customFields: {
+                                ...(task.customFields || {}),
+                                [col.id]: val,
+                              },
+                            });
+
+                          return (
+                            <div
+                              key={col.id}
+                              className="col-dyn"
+                              onClick={(e) => e.stopPropagation()}
                             >
-                              {allStatuses.map((s) => (
-                                <option key={s.id} value={s.name}>
-                                  {s.name}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            <span
-                              className="status-pill-sm"
-                              style={{
-                                backgroundColor: statusDef?.color || '#87909E',
-                              }}
-                            >
-                              {task.status}
-                            </span>
-                          )}
-                        </div>
+                              {col.customType === 'checkbox' ? (
+                                <input
+                                  type="checkbox"
+                                  disabled={!editable}
+                                  checked={Boolean(cfVal)}
+                                  onChange={(e) => updateCf(e.target.checked)}
+                                />
+                              ) : col.customType === 'select' ? (
+                                <select
+                                  className="inline-select"
+                                  disabled={!editable}
+                                  value={String(cfVal || '')}
+                                  onChange={(e) => updateCf(e.target.value)}
+                                >
+                                  <option value="">—</option>
+                                  {(col.options || []).map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
+                                </select>
+                              ) : (
+                                <input
+                                  type={
+                                    col.customType === 'number'
+                                      ? 'number'
+                                      : col.customType === 'date'
+                                      ? 'date'
+                                      : 'text'
+                                  }
+                                  className="inline-custom-input"
+                                  disabled={!editable}
+                                  placeholder="—"
+                                  defaultValue={
+                                    cfVal !== undefined && cfVal !== null ? String(cfVal) : ''
+                                  }
+                                  onBlur={(e) => {
+                                    const next =
+                                      col.customType === 'number'
+                                        ? Number(e.target.value || 0)
+                                        : e.target.value;
+                                    if (next !== cfVal) updateCf(next);
+                                  }}
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
 
                         <div
                           className="col-actions"

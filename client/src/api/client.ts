@@ -2,12 +2,14 @@ import {
   AccessLevel,
   BootstrapPayload,
   ChecklistItem,
+  ColumnDef,
   Comment,
   DirectConnectionConfig,
   EntityType,
   Folder,
   PermissionEntry,
   Space,
+  StatusDef,
   Subtask,
   Task,
   TaskList,
@@ -230,8 +232,8 @@ export const api = {
   async updateSpace(
     userId: string,
     spaceId: string,
-    payload: Partial<Pick<Space, 'name' | 'color' | 'isPrivate'>>
-  ): Promise<Space> {
+    payload: Partial<Pick<Space, 'name' | 'color' | 'isPrivate' | 'statuses'>>
+  ): Promise<{ space: Space }> {
     return callAction('updateSpace', userId, { id: spaceId, ...payload });
   },
 
@@ -394,5 +396,20 @@ export const api = {
 
   async deleteTimeLog(userId: string, timeLogId: string): Promise<void> {
     await callAction('deleteTimeLog', userId, { id: timeLogId });
+  },
+
+  // Workspace Columns & Sheet Name
+  async updateColumns(
+    userId: string,
+    columns: ColumnDef[]
+  ): Promise<{ columns: ColumnDef[] }> {
+    return callAction('updateColumns', userId, { columns });
+  },
+
+  async renameSpreadsheet(
+    userId: string,
+    name: string
+  ): Promise<{ spreadsheetName: string }> {
+    return callAction('renameSpreadsheet', userId, { name });
   },
 };

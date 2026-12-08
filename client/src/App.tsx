@@ -21,6 +21,8 @@ import { ShareModal } from './components/ShareModal';
 import { MembersModal } from './components/MembersModal';
 import { BackendSettingsModal } from './components/BackendSettingsModal';
 import { CreateEntityModal, CreateModalKind } from './components/CreateEntityModal';
+import { StatusManagerModal } from './components/StatusManagerModal';
+import { ColumnsModal } from './components/ColumnsModal';
 
 const USER_STORAGE_KEY = 'gridflow_active_user_id_v1';
 const THEME_STORAGE_KEY = 'gridflow_theme';
@@ -68,6 +70,8 @@ export const App: React.FC = () => {
   } | null>(null);
   const [membersOpen, setMembersOpen] = useState(false);
   const [backendModalOpen, setBackendModalOpen] = useState(false);
+  const [statusModalOpen, setStatusModalOpen] = useState(false);
+  const [columnsModalOpen, setColumnsModalOpen] = useState(false);
   const [createModal, setCreateModal] = useState<CreateModalKind | null>(null);
   const [backendModeLabel, setBackendModeLabel] = useState('Google Sheets (Apps Script)');
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
@@ -247,6 +251,24 @@ export const App: React.FC = () => {
     }
   };
 
+  const runOptimistic = async (
+    applyPatch: (prev: BootstrapPayload) => BootstrapPayload,
+    fn: () => Promise<unknown>,
+    successMsg?: string
+  ) => {
+    const snapshot = data;
+    if (snapshot) {
+      setData(applyPatch(snapshot));
+    }
+    try {
+      await fn();
+      if (successMsg) showToast(successMsg);
+    } catch (err) {
+      if (snapshot) setData(snapshot);
+      showToast(err instanceof Error ? err.message : 'Action failed');
+    }
+  };
+
   if (loading && !data) {
     return (
       <div className="loading-screen">
@@ -329,6 +351,8 @@ export const App: React.FC = () => {
             }, 'Timer stopped & logged')
           }
           onOpenTask={(taskId) => setSelectedTaskId(taskId)}
+          onOpenStatuses={() => setStatusModalOpen(true)}
+          onOpenColumns={() => setColumnsModalOpen(true)}
         />
 
         <main className="workspace-content">
@@ -341,14 +365,25 @@ export const App: React.FC = () => {
               defaultListId={defaultListId}
               onSelectTask={(id) => setSelectedTaskId(id)}
               onUpdateTask={(taskId, patch) =>
-                runMutation(async () => {
-                  await api.updateTask(data.currentUser.id, taskId, patch);
-                })
+                runOptimistic(
+                  (prev) => ({
+                    ...prev,
+                    tasks: prev.tasks.map((t) =>
+                      t.id === taskId ? { ...t, ...patch } : t
+                    ),
+                  }),
+                  () => api.updateTask(data.currentUser.id, taskId, patch)
+                )
               }
               onDeleteTask={(taskId) =>
-                runMutation(async () => {
-                  await api.deleteTask(data.currentUser.id, taskId);
-                }, 'Task deleted')
+                runOptimistic(
+                  (prev) => ({
+                    ...prev,
+                    tasks: prev.tasks.filter((t) => t.id !== taskId),
+                  }),
+                  () => api.deleteTask(data.currentUser.id, taskId),
+                  'Task deleted'
+                )
               }
               onQuickCreateTask={(payload) =>
                 runMutation(async () => {
@@ -356,9 +391,15 @@ export const App: React.FC = () => {
                 }, 'Task created')
               }
               onToggleSubtask={(subtaskId, completed) =>
-                runMutation(async () => {
-                  await api.updateSubtask(data.currentUser.id, subtaskId, { completed });
-                })
+                runOptimistic(
+                  (prev) => ({
+                    ...prev,
+                    subtasks: prev.subtasks.map((s) =>
+                      s.id === subtaskId ? { ...s, completed } : s
+                    ),
+                  }),
+                  () => api.updateSubtask(data.currentUser.id, subtaskId, { completed })
+                )
               }
               onOpenShareTask={(task) =>
                 setShareTarget({
@@ -377,9 +418,15 @@ export const App: React.FC = () => {
               defaultListId={defaultListId}
               onSelectTask={(id) => setSelectedTaskId(id)}
               onUpdateTask={(taskId, patch) =>
-                runMutation(async () => {
-                  await api.updateTask(data.currentUser.id, taskId, patch);
-                })
+                runOptimistic(
+                  (prev) => ({
+                    ...prev,
+                    tasks: prev.tasks.map((t) =>
+                      t.id === taskId ? { ...t, ...patch } : t
+                    ),
+                  }),
+                  () => api.updateTask(data.currentUser.id, taskId, patch)
+                )
               }
               onQuickCreateTask={(payload) =>
                 runMutation(async () => {
@@ -398,14 +445,25 @@ export const App: React.FC = () => {
           task={selectedTask}
           onClose={() => setSelectedTaskId(null)}
           onUpdateTask={(taskId, patch) =>
-            runMutation(async () => {
-              await api.updateTask(data.currentUser.id, taskId, patch);
-            })
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                tasks: prev.tasks.map((t) =>
+                  t.id === taskId ? { ...t, ...patch } : t
+                ),
+              }),
+              () => api.updateTask(data.currentUser.id, taskId, patch)
+            )
           }
           onDeleteTask={(taskId) =>
-            runMutation(async () => {
-              await api.deleteTask(data.currentUser.id, taskId);
-            }, 'Task deleted')
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                tasks: prev.tasks.filter((t) => t.id !== taskId),
+              }),
+              () => api.deleteTask(data.currentUser.id, taskId),
+              'Task deleted'
+            )
           }
           onCreateSubtask={(taskId, title) =>
             runMutation(async () => {
@@ -413,14 +471,24 @@ export const App: React.FC = () => {
             })
           }
           onToggleSubtask={(subtaskId, completed) =>
-            runMutation(async () => {
-              await api.updateSubtask(data.currentUser.id, subtaskId, { completed });
-            })
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                subtasks: prev.subtasks.map((s) =>
+                  s.id === subtaskId ? { ...s, completed } : s
+                ),
+              }),
+              () => api.updateSubtask(data.currentUser.id, subtaskId, { completed })
+            )
           }
           onDeleteSubtask={(subtaskId) =>
-            runMutation(async () => {
-              await api.deleteSubtask(data.currentUser.id, subtaskId);
-            })
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                subtasks: prev.subtasks.filter((s) => s.id !== subtaskId),
+              }),
+              () => api.deleteSubtask(data.currentUser.id, subtaskId)
+            )
           }
           onCreateChecklist={(taskId, title) =>
             runMutation(async () => {
@@ -428,14 +496,24 @@ export const App: React.FC = () => {
             })
           }
           onToggleChecklist={(checklistId, completed) =>
-            runMutation(async () => {
-              await api.updateChecklist(data.currentUser.id, checklistId, { completed });
-            })
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                checklists: prev.checklists.map((c) =>
+                  c.id === checklistId ? { ...c, completed } : c
+                ),
+              }),
+              () => api.updateChecklist(data.currentUser.id, checklistId, { completed })
+            )
           }
           onDeleteChecklist={(checklistId) =>
-            runMutation(async () => {
-              await api.deleteChecklist(data.currentUser.id, checklistId);
-            })
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                checklists: prev.checklists.filter((c) => c.id !== checklistId),
+              }),
+              () => api.deleteChecklist(data.currentUser.id, checklistId)
+            )
           }
           onCreateComment={(taskId, content) =>
             runMutation(async () => {
@@ -525,6 +603,36 @@ export const App: React.FC = () => {
             runMutation(async () => {
               await api.updateUserRole(data.currentUser.id, targetId, role);
             }, 'Role updated')
+          }
+        />
+      )}
+
+      {statusModalOpen && (
+        <StatusManagerModal
+          data={data}
+          initialSpaceId={activeSpaceId}
+          onClose={() => setStatusModalOpen(false)}
+          onSaveStatuses={(spaceId, statuses) =>
+            runMutation(async () => {
+              await api.updateSpace(data.currentUser.id, spaceId, { statuses });
+            }, 'Statuses updated')
+          }
+        />
+      )}
+
+      {columnsModalOpen && (
+        <ColumnsModal
+          data={data}
+          onClose={() => setColumnsModalOpen(false)}
+          onSaveColumns={(columns) =>
+            runOptimistic(
+              (prev) => ({
+                ...prev,
+                workspace: { ...prev.workspace, columns },
+              }),
+              () => api.updateColumns(data.currentUser.id, columns),
+              'Columns updated'
+            )
           }
         />
       )}

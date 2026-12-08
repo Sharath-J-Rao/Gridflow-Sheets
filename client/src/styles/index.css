@@ -2103,3 +2103,91 @@ textarea {
   font-size: 11px;
   font-weight: 600;
 }
+
+/* Statuses & Columns Config + Dynamic List Columns */
+.btn-ghost-sm {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-ghost-sm:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.col-dyn {
+  width: 118px;
+  min-width: 100px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+
+.inline-date-input,
+.inline-custom-input {
+  width: 100%;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.inline-date-input:hover,
+.inline-custom-input:hover,
+.inline-date-input:focus,
+.inline-custom-input:focus {
+  border-color: var(--border-strong);
+  background: var(--bg-app);
+  outline: none;
+}
+
+.inline-date-input.overdue {
+  color: var(--danger);
+}
+
+.config-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  max-height: 290px;
+  overflow-y: auto;
+}
+
+.config-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-dot-input {
+  width: 30px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.col-type-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
