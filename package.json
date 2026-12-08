@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "npm --prefix client run dev",
     "build": "npm --prefix client run build",
-    "build:gas": "npm --prefix client run build:gas"
+    "build:gas": "npm --prefix client run build:gas",
+    "test": "npm --prefix client test"
   }
 }
