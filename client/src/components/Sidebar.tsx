@@ -8,6 +8,7 @@ import {
   Lock,
   Plus,
   Share2,
+  Trash2,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -29,6 +30,9 @@ interface SidebarProps {
   onOpenCreateFolder: (spaceId: string) => void;
   onOpenCreateList: (spaceId: string, folderId: string | null) => void;
   onOpenShare: (entityType: EntityType, entityId: string, name: string) => void;
+  onDeleteSpace: (spaceId: string) => void;
+  onDeleteFolder: (folderId: string) => void;
+  onDeleteList: (listId: string) => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -43,6 +47,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenCreateFolder,
   onOpenCreateList,
   onOpenShare,
+  onDeleteSpace,
+  onDeleteFolder,
+  onDeleteList,
   mobileOpen = false,
   onCloseMobile,
 }) => {
@@ -255,13 +262,30 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 )}
                 <div className="tree-actions" onClick={(e) => e.stopPropagation()}>
                   {spaceCanShare && (
-                    <button
-                      className="icon-btn-xs"
-                      title="Share Space"
-                      onClick={() => onOpenShare('space', space.id, space.name)}
-                    >
-                      <Share2 size={12} />
-                    </button>
+                    <>
+                      <button
+                        className="icon-btn-xs"
+                        title="Share Space"
+                        onClick={() => onOpenShare('space', space.id, space.name)}
+                      >
+                        <Share2 size={11} />
+                      </button>
+                      <button
+                        className="icon-btn-xs danger"
+                        title="Delete Space"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Delete Space "${space.name}" and all folders, lists, and tasks inside it?`
+                            )
+                          ) {
+                            onDeleteSpace(space.id);
+                          }
+                        }}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </>
                   )}
                   {spaceCanCreateChild && (
                     <>
@@ -333,15 +357,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             onClick={(e) => e.stopPropagation()}
                           >
                             {folderCanShare && (
-                              <button
-                                className="icon-btn-xs"
-                                title="Share Folder"
-                                onClick={() =>
-                                  onOpenShare('folder', folder.id, folder.name)
-                                }
-                              >
-                                <Share2 size={11} />
-                              </button>
+                              <>
+                                <button
+                                  className="icon-btn-xs"
+                                  title="Share Folder"
+                                  onClick={() =>
+                                    onOpenShare('folder', folder.id, folder.name)
+                                  }
+                                >
+                                  <Share2 size={11} />
+                                </button>
+                                <button
+                                  className="icon-btn-xs danger"
+                                  title="Delete Folder"
+                                  onClick={() => {
+                                    if (
+                                      window.confirm(
+                                        `Delete Folder "${folder.name}" and all lists and tasks inside it?`
+                                      )
+                                    ) {
+                                      onDeleteFolder(folder.id);
+                                    }
+                                  }}
+                                >
+                                  <Trash2 size={11} />
+                                </button>
+                              </>
                             )}
                             {folderCanCreateList && (
                               <button
@@ -399,6 +440,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                       >
                                         <Share2 size={11} />
                                       </button>
+                                      <button
+                                        className="icon-btn-xs danger"
+                                        title="Delete List"
+                                        onClick={() => {
+                                          if (
+                                            window.confirm(
+                                              `Delete List "${list.name}" and all tasks inside it?`
+                                            )
+                                          ) {
+                                            onDeleteList(list.id);
+                                          }
+                                        }}
+                                      >
+                                        <Trash2 size={11} />
+                                      </button>
                                     </div>
                                   )}
                                 </div>
@@ -448,6 +504,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               onClick={() => onOpenShare('list', list.id, list.name)}
                             >
                               <Share2 size={11} />
+                            </button>
+                            <button
+                              className="icon-btn-xs danger"
+                              title="Delete List"
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `Delete List "${list.name}" and all tasks inside it?`
+                                  )
+                                ) {
+                                  onDeleteList(list.id);
+                                }
+                              }}
+                            >
+                              <Trash2 size={11} />
                             </button>
                           </div>
                         )}

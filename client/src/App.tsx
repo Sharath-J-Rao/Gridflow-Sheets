@@ -470,6 +470,95 @@ export const App: React.FC = () => {
         onOpenShare={(entityType, entityId, name) =>
           setShareTarget({ entityType, entityId, name })
         }
+        onDeleteSpace={(spaceId) => {
+          if (
+            selection.type === 'space' &&
+            selection.spaceId === spaceId
+          ) {
+            setSelection({ type: 'everything' });
+          } else if (
+            (selection.type === 'folder' || selection.type === 'list') &&
+            selection.spaceId === spaceId
+          ) {
+            setSelection({ type: 'everything' });
+          }
+          runOptimistic(
+            (prev) => {
+              const removedTaskIds = new Set(
+                prev.tasks.filter((t) => t.spaceId === spaceId).map((t) => t.id)
+              );
+              return {
+                ...prev,
+                spaces: prev.spaces.filter((s) => s.id !== spaceId),
+                folders: prev.folders.filter((f) => f.spaceId !== spaceId),
+                lists: prev.lists.filter((l) => l.spaceId !== spaceId),
+                tasks: prev.tasks.filter((t) => t.spaceId !== spaceId),
+                subtasks: prev.subtasks.filter((st) => !removedTaskIds.has(st.taskId)),
+                checklists: prev.checklists.filter((ch) => !removedTaskIds.has(ch.taskId)),
+                comments: prev.comments.filter((c) => !removedTaskIds.has(c.taskId)),
+              };
+            },
+            async () => {
+              const realId = await resolveEntityId(spaceId);
+              await api.deleteSpace(data.currentUser.id, realId);
+            },
+            'Space deleted'
+          );
+        }}
+        onDeleteFolder={(folderId) => {
+          if (
+            (selection.type === 'folder' || selection.type === 'list') &&
+            selection.folderId === folderId
+          ) {
+            setSelection({ type: 'everything' });
+          }
+          runOptimistic(
+            (prev) => {
+              const removedTaskIds = new Set(
+                prev.tasks.filter((t) => t.folderId === folderId).map((t) => t.id)
+              );
+              return {
+                ...prev,
+                folders: prev.folders.filter((f) => f.id !== folderId),
+                lists: prev.lists.filter((l) => l.folderId !== folderId),
+                tasks: prev.tasks.filter((t) => t.folderId !== folderId),
+                subtasks: prev.subtasks.filter((st) => !removedTaskIds.has(st.taskId)),
+                checklists: prev.checklists.filter((ch) => !removedTaskIds.has(ch.taskId)),
+                comments: prev.comments.filter((c) => !removedTaskIds.has(c.taskId)),
+              };
+            },
+            async () => {
+              const realId = await resolveEntityId(folderId);
+              await api.deleteFolder(data.currentUser.id, realId);
+            },
+            'Folder deleted'
+          );
+        }}
+        onDeleteList={(listId) => {
+          if (selection.type === 'list' && selection.listId === listId) {
+            setSelection({ type: 'everything' });
+          }
+          runOptimistic(
+            (prev) => {
+              const removedTaskIds = new Set(
+                prev.tasks.filter((t) => t.listId === listId).map((t) => t.id)
+              );
+              return {
+                ...prev,
+                lists: prev.lists.filter((l) => l.id !== listId),
+                tasks: prev.tasks.filter((t) => t.listId !== listId),
+                subtasks: prev.subtasks.filter((st) => !removedTaskIds.has(st.taskId)),
+                checklists: prev.checklists.filter((ch) => !removedTaskIds.has(ch.taskId)),
+                comments: prev.comments.filter((c) => !removedTaskIds.has(c.taskId)),
+              };
+            },
+            async () => {
+              const realId = await resolveEntityId(listId);
+              await api.deleteList(data.currentUser.id, realId);
+            },
+            'List deleted'
+          );
+        }}
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
