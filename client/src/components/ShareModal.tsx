@@ -61,7 +61,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             <div>
               <h3>Share {entityType}: {entityName}</h3>
               <p className="modal-subtitle">
-                Manage ClickUp-style access levels (`Full Edit`, `Edit`, `Comment`, `View Only`)
+                Manage role-based access levels (`Full Edit`, `Edit`, `Comment`, `View Only`)
               </p>
             </div>
           </div>

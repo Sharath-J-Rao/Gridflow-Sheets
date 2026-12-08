@@ -247,7 +247,7 @@ export const App: React.FC = () => {
     return (
       <div className="loading-screen">
         <div className="spinner" />
-        <p>Loading TaskFlow HQ...</p>
+        <p>Loading GridFlow Workspace...</p>
       </div>
     );
   }

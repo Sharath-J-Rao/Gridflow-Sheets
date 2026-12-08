@@ -1,5 +1,5 @@
 /**
- * TaskFlow HQ — Google Apps Script Backend for ClickUp-style Task Tracker
+ * GridFlow — Google Apps Script Backend for Lists & Boards Workspace
  *
  * Turns a Google Spreadsheet into a multi-user REST-like backend with:
  *  - Auto-provisioned & seeded Sheet tabs
@@ -79,7 +79,7 @@ function doGet(e) {
 
     if (!action) {
       return HtmlService.createHtmlOutputFromFile('index')
-        .setTitle('TaskFlow HQ — ClickUp Clone')
+        .setTitle('GridFlow — Lists & Boards Workspace')
         .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
         .addMetaTag('viewport', 'width=device-width, initial-scale=1');
     }
@@ -413,7 +413,7 @@ function seedDatabase_(ss) {
   var workspaces = [
     {
       id: 'ws-1',
-      name: 'TaskFlow HQ',
+      name: 'GridFlow HQ',
       color: '#7B68EE',
       ownerId: 'user-owner',
       createdAt: now
@@ -1350,7 +1350,7 @@ function buildBootstrapPayload_(state, currentUser) {
     users: state.users,
     workspace: state.workspaces[0] || {
       id: 'ws-1',
-      name: 'TaskFlow HQ',
+      name: 'GridFlow HQ',
       color: '#7B68EE',
       ownerId: currentUser.id,
       createdAt: nowIso_()

@@ -1,11 +1,19 @@
-# TaskFlow HQ — ClickUp Clone on Google Sheets & Apps Script
+<p align="center">
+  <img src="assets/gridflow-logo.jpg" alt="GridFlow Logo" width="140" />
+</p>
 
-A ClickUp-inspired task management app built with **React + TypeScript + Vite** and powered **100% by Google Sheets + Google Apps Script** (`HtmlService` & `google.script.run`).
+<h1 align="center">GridFlow</h1>
+
+<p align="center">
+  <strong>A Lists &amp; Boards Project Workspace powered 100% by Google Sheets &amp; Google Apps Script.</strong>
+</p>
+
+---
 
 ## Key Features
 - **2 Focused Views Only:** **List View** (collapsible grouped sections, inline status/priority edits, expandable subtasks) and **Board View** (drag-and-drop Kanban columns).
-- **Full ClickUp Hierarchy:** `Workspace → Spaces → Folders → Lists → Tasks & Subtasks`.
-- **ClickUp-Style Permissions:**
+- **Full Workspace Hierarchy:** `Workspace → Spaces → Folders → Lists → Tasks & Subtasks`.
+- **Granular Role-Based Permissions:**
   - Workspace Roles: `Owner`, `Admin`, `Member`, `Guest`
   - Item Access Levels: `Full Edit`, `Edit`, `Comment`, `View Only`
   - Private Spaces/Folders/Lists, Guest isolation, and per-item Share/Permissions management
@@ -16,6 +24,7 @@ A ClickUp-inspired task management app built with **React + TypeScript + Vite** 
 ## Project Structure
 ```text
 ├── apps-script/          # Google Apps Script backend (Code.gs, appsscript.json)
+├── assets/               # GridFlow branding & logo
 ├── client/               # React + TypeScript + Vite frontend
 └── shared/               # Shared TypeScript domain types
 ```
@@ -35,8 +44,8 @@ A ClickUp-inspired task management app built with **React + TypeScript + Vite** 
    ```bash
    cd apps-script
    npx clasp login
-   npx clasp create --title "TaskFlow ClickUp Backend" --parentId "<YOUR_SPREADSHEET_ID>" --rootDir .
+   npx clasp create --title "GridFlow Backend" --parentId "<YOUR_SPREADSHEET_ID>" --rootDir .
    npx clasp push --force
-   npx clasp deploy --description "TaskFlow ClickUp v1"
+   npx clasp deploy --description "GridFlow v1"
    ```
 4. Open the deployed Web App URL in your browser and authorize Sheets access on first visit.

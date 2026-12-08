@@ -106,7 +106,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           className="user-switcher-btn"
           onClick={() => setUserMenuOpen((o) => !o)}
-          title="Switch active user to test ClickUp permissions"
+          title="Switch active user to test workspace permissions"
         >
           <Avatar user={currentUser} size="sm" />
           <div className="user-switcher-meta">
