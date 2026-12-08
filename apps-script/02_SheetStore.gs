@@ -3,6 +3,8 @@
 // ============================================================================
 
 var _ssCache = null;
+var TAB_CACHE_TTL_SEC = 21600; // 6 hours; invalidated immediately on write
+var TAB_CACHE_MAX_BYTES = 95000; // Stay safely under CacheService 100 KB per-key limit
 
 function getSpreadsheet_() {
   if (!_ssCache) {
@@ -11,24 +13,98 @@ function getSpreadsheet_() {
   return _ssCache;
 }
 
+function getTabCacheKey_(ss, tableName) {
+  return 'gf_tab_' + ss.getId() + '_' + tableName;
+}
+
+function invalidateTabCache_(tableName) {
+  try {
+    var ss = getSpreadsheet_();
+    CacheService.getScriptCache().remove(getTabCacheKey_(ss, tableName));
+  } catch (_) {}
+}
+
+function invalidateAllTabCaches_() {
+  try {
+    var ss = getSpreadsheet_();
+    var keys = [];
+    for (var tableName in SHEET_SCHEMAS) {
+      if (Object.prototype.hasOwnProperty.call(SHEET_SCHEMAS, tableName)) {
+        keys.push(getTabCacheKey_(ss, tableName));
+      }
+    }
+    if (keys.length > 0) {
+      CacheService.getScriptCache().removeAll(keys);
+    }
+  } catch (_) {}
+}
+
+function putTabCache_(ss, tableName, items) {
+  var key = getTabCacheKey_(ss, tableName);
+  try {
+    var serialized = JSON.stringify(items);
+    if (serialized.length < TAB_CACHE_MAX_BYTES) {
+      // Remove any older entry first, then store compact new cache
+      CacheService.getScriptCache().remove(key);
+      CacheService.getScriptCache().put(key, serialized, TAB_CACHE_TTL_SEC);
+    } else {
+      // Clear stale cache if table grew past CacheService limit
+      CacheService.getScriptCache().remove(key);
+    }
+  } catch (_) {
+    try {
+      CacheService.getScriptCache().remove(key);
+    } catch (__) {}
+  }
+}
+
 function loadState_() {
   var ss = getSpreadsheet_();
-  return {
-    users: readTable_(ss, 'Users'),
-    workspaces: readTable_(ss, 'Workspaces'),
-    spaces: readTable_(ss, 'Spaces'),
-    folders: readTable_(ss, 'Folders'),
-    lists: readTable_(ss, 'Lists'),
-    tasks: readTable_(ss, 'Tasks'),
-    subtasks: readTable_(ss, 'Subtasks'),
-    checklists: readTable_(ss, 'Checklists'),
-    comments: readTable_(ss, 'Comments'),
-    permissions: readTable_(ss, 'Permissions'),
-    activities: readTable_(ss, 'ActivityLog'),
-    timeLogs: readTable_(ss, 'TimeLogs'),
-    attachments: readTable_(ss, 'Attachments'),
-    dependencies: readTable_(ss, 'Dependencies')
+  var tableMap = {
+    users: 'Users',
+    workspaces: 'Workspaces',
+    spaces: 'Spaces',
+    folders: 'Folders',
+    lists: 'Lists',
+    tasks: 'Tasks',
+    subtasks: 'Subtasks',
+    checklists: 'Checklists',
+    comments: 'Comments',
+    permissions: 'Permissions',
+    activities: 'ActivityLog',
+    timeLogs: 'TimeLogs',
+    attachments: 'Attachments',
+    dependencies: 'Dependencies'
   };
+
+  var cachedByKey = {};
+  try {
+    var keys = [];
+    for (var prop in tableMap) {
+      if (Object.prototype.hasOwnProperty.call(tableMap, prop)) {
+        keys.push(getTabCacheKey_(ss, tableMap[prop]));
+      }
+    }
+    cachedByKey = CacheService.getScriptCache().getAll(keys) || {};
+  } catch (_) {
+    cachedByKey = {};
+  }
+
+  var state = {};
+  for (var stateKey in tableMap) {
+    if (!Object.prototype.hasOwnProperty.call(tableMap, stateKey)) continue;
+    var tableName = tableMap[stateKey];
+    var cacheKey = getTabCacheKey_(ss, tableName);
+    var raw = cachedByKey[cacheKey];
+    if (raw) {
+      try {
+        state[stateKey] = JSON.parse(raw);
+        continue;
+      } catch (_) {}
+    }
+    state[stateKey] = readTable_(ss, tableName, true);
+  }
+  return state;
 }
 
 function loadStateForAction_(action) {
@@ -91,9 +167,19 @@ function loadStateForAction_(action) {
   return core;
 }
 
-function readTable_(ss, tableName) {
+function readTable_(ss, tableName, skipCacheLookup) {
+  if (!skipCacheLookup) {
+    try {
+      var cached = CacheService.getScriptCache().get(getTabCacheKey_(ss, tableName));
+      if (cached) {
+        return JSON.parse(cached);
+      }
+    } catch (_) {}
+  }
+
   var sheet = ss.getSheetByName(tableName);
   if (!sheet || sheet.getLastRow() <= 1) {
+    putTabCache_(ss, tableName, []);
     return [];
   }
   var headers = SHEET_SCHEMAS[tableName];
@@ -108,6 +194,7 @@ function readTable_(ss, tableName) {
     }
     results.push(rowToObject_(tableName, headers, row));
   }
+  putTabCache_(ss, tableName, results);
   return results;
 }
 
@@ -193,6 +280,7 @@ function writeTableRows_(sheet, tableName, items) {
     sheet.getRange(2, 1, sheet.getLastRow() - 1, headers.length).clearContent();
   }
   if (!items || items.length === 0) {
+    invalidateTabCache_(tableName);
     return;
   }
   var rows = [];
@@ -200,12 +288,14 @@ function writeTableRows_(sheet, tableName, items) {
     rows.push(objectToRow_(tableName, items[i]));
   }
   sheet.getRange(2, 1, rows.length, headers.length).setValues(rows);
+  invalidateTabCache_(tableName);
 }
 
 function appendRowObj_(tableName, obj) {
   var ss = getSpreadsheet_();
   var sheet = ss.getSheetByName(tableName);
   sheet.appendRow(objectToRow_(tableName, obj));
+  invalidateTabCache_(tableName);
 }
 
 function updateRowObj_(tableName, id, updatedObj) {
@@ -218,6 +308,7 @@ function updateRowObj_(tableName, id, updatedObj) {
   for (var i = 0; i < ids.length; i++) {
     if (String(ids[i][0]) === String(id)) {
       sheet.getRange(i + 2, 1, 1, headers.length).setValues([objectToRow_(tableName, updatedObj)]);
+      invalidateTabCache_(tableName);
       return true;
     }
   }

@@ -25,4 +25,13 @@ export const safeStorage = {
       // Third-party iframe storage blocked; value remains in memoryStore
     }
   },
+
+  removeItem(key: string): void {
+    memoryStore.delete(key);
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // Third-party iframe storage blocked; removed from memoryStore
+    }
+  },
 };

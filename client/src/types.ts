@@ -11,11 +11,14 @@ export type NavSelection =
   | { type: 'folder'; spaceId: string; folderId: string }
   | { type: 'list'; spaceId: string; folderId: string | null; listId: string };
 
+export type QuickFilter = 'none' | 'due_today' | 'overdue' | 'blocked' | 'high_urgent' | 'my_tasks';
+
 export interface FilterState {
   search: string;
   priority: string; // 'all' | TaskPriority
   assigneeId: string; // 'all' | 'unassigned' | userId
   groupBy: GroupBy;
+  quickFilter?: QuickFilter;
 }
 
 export type DirectConnectionConfig = {

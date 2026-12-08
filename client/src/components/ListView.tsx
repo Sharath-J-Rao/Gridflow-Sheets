@@ -75,6 +75,8 @@ export const ListView: React.FC<ListViewProps> = ({
   const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
   const [addingGroupKey, setAddingGroupKey] = useState<string | null>(null);
   const [quickTitle, setQuickTitle] = useState('');
+  const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState('');
 
   const groups = groupTasks(tasks, groupBy, data, activeSpaceId);
   const allStatuses = getAvailableStatuses(data, activeSpaceId);
@@ -92,8 +94,19 @@ export const ListView: React.FC<ListViewProps> = ({
     .filter((c) => c.visible)
     .sort((a, b) => a.order - b.order);
 
+  const isGroupCollapsed = (key: string): boolean => {
+    if (collapsedGroups[key] !== undefined) {
+      return collapsedGroups[key];
+    }
+    if (groupBy === 'status') {
+      const upper = key.toUpperCase();
+      return upper === 'COMPLETE' || upper === 'DONE';
+    }
+    return false;
+  };
+
   const toggleGroup = (key: string) => {
-    setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+    setCollapsedGroups((prev) => ({ ...prev, [key]: !isGroupCollapsed(key) }));
   };
 
   const toggleTaskExpand = (taskId: string, e: React.MouseEvent) => {
@@ -136,7 +149,7 @@ export const ListView: React.FC<ListViewProps> = ({
   return (
     <div className="list-view">
       {groups.map((group) => {
-        const isCollapsed = Boolean(collapsedGroups[group.key]);
+        const isCollapsed = isGroupCollapsed(group.key);
         const groupTaskIds = group.tasks.map((t) => t.id);
         const allGroupSelected =
           groupTaskIds.length > 0 &&
@@ -251,7 +264,48 @@ export const ListView: React.FC<ListViewProps> = ({
                             style={{ backgroundColor: statusDef?.color || '#87909E' }}
                           />
 
-                          <span className="task-title-text">{task.title}</span>
+                          {editingTaskId === task.id ? (
+                            <input
+                              type="text"
+                              className="inline-title-input"
+                              autoFocus
+                              value={editingTitle}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setEditingTitle(e.target.value)}
+                              onKeyDown={(e) => {
+                                e.stopPropagation();
+                                if (e.key === 'Enter') {
+                                  const next = editingTitle.trim();
+                                  setEditingTaskId(null);
+                                  if (next && next !== task.title) {
+                                    onUpdateTask(task.id, { title: next });
+                                  }
+                                } else if (e.key === 'Escape') {
+                                  setEditingTaskId(null);
+                                }
+                              }}
+                              onBlur={() => {
+                                const next = editingTitle.trim();
+                                setEditingTaskId(null);
+                                if (next && next !== task.title) {
+                                  onUpdateTask(task.id, { title: next });
+                                }
+                              }}
+                            />
+                          ) : (
+                            <span
+                              className="task-title-text"
+                              title={editable ? 'Click to open, double-click to rename' : task.title}
+                              onDoubleClick={(e) => {
+                                if (!editable) return;
+                                e.stopPropagation();
+                                setEditingTaskId(task.id);
+                                setEditingTitle(task.title);
+                              }}
+                            >
+                              {task.title}
+                            </span>
+                          )}
 
                           {blocked && (
                             <span className="blocked-badge" title="Waiting on incomplete dependency">

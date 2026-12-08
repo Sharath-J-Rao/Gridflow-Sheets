@@ -126,6 +126,7 @@ function initSheet(forceReset) {
   if (forceReset || usersSheet.getLastRow() <= 1) {
     seedDatabase_(ss);
   }
+  invalidateAllTabCaches_();
 }
 
 function ensureSchema_() {

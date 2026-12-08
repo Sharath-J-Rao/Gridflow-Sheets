@@ -20,20 +20,118 @@ import { api, getDirectConnectionConfig, isAppsScriptHost } from '../api/client'
 import { safeStorage } from '../utils/storage';
 
 const USER_STORAGE_KEY = 'gridflow_active_user_id_v1';
+const BOOTSTRAP_CACHE_KEY = 'gridflow_bootstrap_cache_v2';
+const LEGACY_CACHE_PREFIXES = ['gridflow_bootstrap_cache_', 'taskflow_'];
+
+export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
+export interface ToastState {
+  message: string;
+  undoLabel?: string;
+  onUndo?: () => void;
+}
+
+function clearOldBootstrapCaches() {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (!k || k === BOOTSTRAP_CACHE_KEY) continue;
+      if (LEGACY_CACHE_PREFIXES.some((p) => k.startsWith(p))) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+function readCachedBootstrap(expectedUserId?: string): BootstrapPayload | null {
+  try {
+    clearOldBootstrapCaches();
+    const raw = safeStorage.getItem(BOOTSTRAP_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BootstrapPayload;
+    if (!parsed || !parsed.currentUser || !Array.isArray(parsed.tasks)) return null;
+    if (expectedUserId && parsed.currentUser.id !== expectedUserId) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedBootstrap(payload: BootstrapPayload) {
+  try {
+    clearOldBootstrapCaches();
+    // Keep only recent activity entries in localStorage cache to minimize footprint
+    const compactPayload: BootstrapPayload = {
+      ...payload,
+      activities: (payload.activities || []).slice(0, 40),
+    };
+    safeStorage.removeItem(BOOTSTRAP_CACHE_KEY);
+    safeStorage.setItem(BOOTSTRAP_CACHE_KEY, JSON.stringify(compactPayload));
+  } catch {
+    // If quota is tight, clear the cache slot rather than keeping stale data
+    safeStorage.removeItem(BOOTSTRAP_CACHE_KEY);
+  }
+}
 
 export function useWorkspace() {
-  const [data, setData] = useState<BootstrapPayload | null>(null);
-  const [activeUserId, setActiveUserId] = useState<string>(
-    () => safeStorage.getItem(USER_STORAGE_KEY) || ''
+  const initialUserId = safeStorage.getItem(USER_STORAGE_KEY) || '';
+  const [initialCache] = useState<BootstrapPayload | null>(() =>
+    readCachedBootstrap(initialUserId)
   );
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<BootstrapPayload | null>(initialCache);
+  const [activeUserId, setActiveUserId] = useState<string>(initialUserId);
+  const [loading, setLoading] = useState(!initialCache);
+  const [isRefreshing, setIsRefreshing] = useState(Boolean(initialCache));
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
   const [backendModeLabel, setBackendModeLabel] = useState('Google Sheets (Apps Script)');
 
   const pendingCreatesRef = useRef<Map<string, Promise<string>>>(new Map());
   const resolvedIdsRef = useRef<Map<string, string>>(new Map());
-  const lastSyncVersionRef = useRef<string | null>(null);
+  const lastSyncVersionRef = useRef<string | null>(initialCache?.syncVersion || null);
+  const pendingSavesRef = useRef(0);
+  const savedResetTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const pendingDeleteTimersRef = useRef<Map<string, number>>(new Map());
+
+  const beginSave = useCallback(() => {
+    pendingSavesRef.current += 1;
+    if (savedResetTimerRef.current) {
+      window.clearTimeout(savedResetTimerRef.current);
+      savedResetTimerRef.current = null;
+    }
+    setSaveStatus('saving');
+  }, []);
+
+  const endSave = useCallback((ok: boolean) => {
+    pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
+    if (pendingSavesRef.current === 0) {
+      setSaveStatus(ok ? 'saved' : 'error');
+      if (savedResetTimerRef.current) {
+        window.clearTimeout(savedResetTimerRef.current);
+      }
+      savedResetTimerRef.current = window.setTimeout(() => {
+        setSaveStatus((curr) => (curr === 'saving' ? curr : 'idle'));
+      }, ok ? 2500 : 4500);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (pendingSavesRef.current > 0 || pendingDeleteTimersRef.current.size > 0) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
 
   const resolveEntityId = useCallback(async (id: string): Promise<string> => {
     const mapped = resolvedIdsRef.current.get(id);
@@ -45,11 +143,30 @@ export function useWorkspace() {
     return id;
   }, []);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    window.setTimeout(() => {
-      setToast((curr) => (curr === msg ? null : curr));
-    }, 3200);
+  const showToast = useCallback(
+    (msg: string, options?: { undoLabel?: string; onUndo?: () => void; durationMs?: number }) => {
+      if (toastTimerRef.current) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      const next: ToastState = {
+        message: msg,
+        undoLabel: options?.undoLabel,
+        onUndo: options?.onUndo,
+      };
+      setToast(next);
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast((curr) => (curr === next ? null : curr));
+      }, options?.durationMs ?? (options?.onUndo ? 5500 : 3200));
+    },
+    []
+  );
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
   }, []);
 
   const refreshBackendLabel = useCallback(async () => {
@@ -69,9 +186,13 @@ export function useWorkspace() {
     async (userIdOverride?: string, silent: boolean = false) => {
       const uid = userIdOverride !== undefined ? userIdOverride : activeUserId;
       try {
-        if (!silent) setError(null);
+        if (!silent) {
+          setError(null);
+          setIsRefreshing(true);
+        }
         const payload = await api.getBootstrap(uid);
         setData(payload);
+        writeCachedBootstrap(payload);
         if (payload.syncVersion) {
           lastSyncVersionRef.current = payload.syncVersion;
         }
@@ -89,7 +210,8 @@ export function useWorkspace() {
           );
         }
       } finally {
-        if (!silent) setLoading(false);
+        setLoading(false);
+        setIsRefreshing(false);
       }
     },
     [activeUserId, refreshBackendLabel]
@@ -139,6 +261,7 @@ export function useWorkspace() {
 
   const switchUser = useCallback(
     async (userId: string) => {
+      safeStorage.removeItem(BOOTSTRAP_CACHE_KEY);
       setActiveUserId(userId);
       safeStorage.setItem(USER_STORAGE_KEY, userId);
       await loadBootstrap(userId);
@@ -148,15 +271,18 @@ export function useWorkspace() {
 
   const runMutation = useCallback(
     async (fn: () => Promise<void>, successMsg?: string) => {
+      beginSave();
       try {
         await fn();
-        await loadBootstrap();
+        await loadBootstrap(undefined, true);
+        endSave(true);
         if (successMsg) showToast(successMsg);
       } catch (err) {
+        endSave(false);
         showToast(err instanceof Error ? err.message : 'Action failed');
       }
     },
-    [loadBootstrap, showToast]
+    [beginSave, endSave, loadBootstrap, showToast]
   );
 
   const runOptimistic = useCallback(
@@ -165,16 +291,24 @@ export function useWorkspace() {
       fn: () => Promise<unknown>,
       successMsg?: string
     ) => {
-      setData((prev) => (prev ? applyPatch(prev) : prev));
+      setData((prev) => {
+        if (!prev) return prev;
+        const next = applyPatch(prev);
+        writeCachedBootstrap(next);
+        return next;
+      });
+      beginSave();
       try {
         await fn();
+        endSave(true);
         if (successMsg) showToast(successMsg);
       } catch (err) {
-        await loadBootstrap();
+        endSave(false);
+        await loadBootstrap(undefined, true);
         showToast(err instanceof Error ? err.message : 'Action failed');
       }
     },
-    [loadBootstrap, showToast]
+    [beginSave, endSave, loadBootstrap, showToast]
   );
 
   const createOptimisticEntity = useCallback(
@@ -298,18 +432,82 @@ export function useWorkspace() {
         }
       ),
 
-    deleteTask: (taskId: string) =>
-      runOptimistic(
-        (prev) => ({
+    deleteTask: async (taskId: string) => {
+      if (!data) return;
+      const snapshotTask = data.tasks.find((t) => t.id === taskId);
+      if (!snapshotTask) return;
+      const snapshotSubtasks = data.subtasks.filter((s) => s.taskId === taskId);
+      const snapshotChecklists = data.checklists.filter((c) => c.taskId === taskId);
+      const snapshotComments = data.comments.filter((c) => c.taskId === taskId);
+      const snapshotTimeLogs = (data.timeLogs || []).filter((tl) => tl.taskId === taskId);
+      const snapshotAttachments = (data.attachments || []).filter((a) => a.taskId === taskId);
+      const snapshotDeps = (data.dependencies || []).filter(
+        (d) => d.taskId === taskId || d.relatedTaskId === taskId
+      );
+
+      setData((prev) => {
+        if (!prev) return prev;
+        const next: BootstrapPayload = {
           ...prev,
           tasks: prev.tasks.filter((t) => t.id !== taskId),
-        }),
-        async () => {
+          subtasks: prev.subtasks.filter((s) => s.taskId !== taskId),
+          checklists: prev.checklists.filter((c) => c.taskId !== taskId),
+          comments: prev.comments.filter((c) => c.taskId !== taskId),
+          timeLogs: (prev.timeLogs || []).filter((tl) => tl.taskId !== taskId),
+          attachments: (prev.attachments || []).filter((a) => a.taskId !== taskId),
+          dependencies: (prev.dependencies || []).filter(
+            (d) => d.taskId !== taskId && d.relatedTaskId !== taskId
+          ),
+        };
+        writeCachedBootstrap(next);
+        return next;
+      });
+
+      const timerKey = 'del-' + taskId + '-' + Date.now();
+      const timerId = window.setTimeout(async () => {
+        pendingDeleteTimersRef.current.delete(timerKey);
+        beginSave();
+        try {
           const realId = await resolveEntityId(taskId);
           await api.deleteTask(uid, realId);
+          endSave(true);
+        } catch (err) {
+          endSave(false);
+          await loadBootstrap(undefined, true);
+          showToast(err instanceof Error ? err.message : 'Failed to delete task');
+        }
+      }, 5000);
+      pendingDeleteTimersRef.current.set(timerKey, timerId);
+
+      showToast(`Deleted "${snapshotTask.title}"`, {
+        undoLabel: 'Undo',
+        durationMs: 5200,
+        onUndo: () => {
+          const activeTimer = pendingDeleteTimersRef.current.get(timerKey);
+          if (activeTimer) {
+            window.clearTimeout(activeTimer);
+            pendingDeleteTimersRef.current.delete(timerKey);
+          }
+          setData((prev) => {
+            if (!prev) return prev;
+            if (prev.tasks.some((t) => t.id === snapshotTask.id)) return prev;
+            const next: BootstrapPayload = {
+              ...prev,
+              tasks: [...prev.tasks, snapshotTask],
+              subtasks: [...prev.subtasks, ...snapshotSubtasks],
+              checklists: [...prev.checklists, ...snapshotChecklists],
+              comments: [...prev.comments, ...snapshotComments],
+              timeLogs: [...(prev.timeLogs || []), ...snapshotTimeLogs],
+              attachments: [...(prev.attachments || []), ...snapshotAttachments],
+              dependencies: [...(prev.dependencies || []), ...snapshotDeps],
+            };
+            writeCachedBootstrap(next);
+            return next;
+          });
+          showToast('Task restored');
         },
-        'Task deleted'
-      ),
+      });
+    },
 
     batchUpdateTasks: (taskIds: string[], patch: Partial<Task>, msg?: string) =>
       runOptimistic(
@@ -324,18 +522,83 @@ export function useWorkspace() {
         msg
       ),
 
-    batchDeleteTasks: (taskIds: string[]) =>
-      runOptimistic(
-        (prev) => ({
+    batchDeleteTasks: async (taskIds: string[]) => {
+      if (!data || taskIds.length === 0) return;
+      const idSet = new Set(taskIds);
+      const snapshotTasks = data.tasks.filter((t) => idSet.has(t.id));
+      const snapshotSubtasks = data.subtasks.filter((s) => idSet.has(s.taskId));
+      const snapshotChecklists = data.checklists.filter((c) => idSet.has(c.taskId));
+      const snapshotComments = data.comments.filter((c) => idSet.has(c.taskId));
+      const snapshotTimeLogs = (data.timeLogs || []).filter((tl) => idSet.has(tl.taskId));
+      const snapshotAttachments = (data.attachments || []).filter((a) => idSet.has(a.taskId));
+      const snapshotDeps = (data.dependencies || []).filter(
+        (d) => idSet.has(d.taskId) || idSet.has(d.relatedTaskId)
+      );
+
+      setData((prev) => {
+        if (!prev) return prev;
+        const next: BootstrapPayload = {
           ...prev,
-          tasks: prev.tasks.filter((t) => !taskIds.includes(t.id)),
-        }),
-        async () => {
+          tasks: prev.tasks.filter((t) => !idSet.has(t.id)),
+          subtasks: prev.subtasks.filter((s) => !idSet.has(s.taskId)),
+          checklists: prev.checklists.filter((c) => !idSet.has(c.taskId)),
+          comments: prev.comments.filter((c) => !idSet.has(c.taskId)),
+          timeLogs: (prev.timeLogs || []).filter((tl) => !idSet.has(tl.taskId)),
+          attachments: (prev.attachments || []).filter((a) => !idSet.has(a.taskId)),
+          dependencies: (prev.dependencies || []).filter(
+            (d) => !idSet.has(d.taskId) && !idSet.has(d.relatedTaskId)
+          ),
+        };
+        writeCachedBootstrap(next);
+        return next;
+      });
+
+      const timerKey = 'bdel-' + Date.now();
+      const timerId = window.setTimeout(async () => {
+        pendingDeleteTimersRef.current.delete(timerKey);
+        beginSave();
+        try {
           const realIds = await Promise.all(taskIds.map((id) => resolveEntityId(id)));
           await api.batchDeleteTasks(uid, { taskIds: realIds });
+          endSave(true);
+        } catch (err) {
+          endSave(false);
+          await loadBootstrap(undefined, true);
+          showToast(err instanceof Error ? err.message : 'Failed to delete tasks');
+        }
+      }, 5000);
+      pendingDeleteTimersRef.current.set(timerKey, timerId);
+
+      showToast(`Deleted ${snapshotTasks.length} tasks`, {
+        undoLabel: 'Undo',
+        durationMs: 5200,
+        onUndo: () => {
+          const activeTimer = pendingDeleteTimersRef.current.get(timerKey);
+          if (activeTimer) {
+            window.clearTimeout(activeTimer);
+            pendingDeleteTimersRef.current.delete(timerKey);
+          }
+          setData((prev) => {
+            if (!prev) return prev;
+            const existingIds = new Set(prev.tasks.map((t) => t.id));
+            const tasksToRestore = snapshotTasks.filter((t) => !existingIds.has(t.id));
+            const next: BootstrapPayload = {
+              ...prev,
+              tasks: [...prev.tasks, ...tasksToRestore],
+              subtasks: [...prev.subtasks, ...snapshotSubtasks],
+              checklists: [...prev.checklists, ...snapshotChecklists],
+              comments: [...prev.comments, ...snapshotComments],
+              timeLogs: [...(prev.timeLogs || []), ...snapshotTimeLogs],
+              attachments: [...(prev.attachments || []), ...snapshotAttachments],
+              dependencies: [...(prev.dependencies || []), ...snapshotDeps],
+            };
+            writeCachedBootstrap(next);
+            return next;
+          });
+          showToast(`Restored ${snapshotTasks.length} tasks`);
         },
-        `Deleted ${taskIds.length} tasks`
-      ),
+      });
+    },
 
     // Subtasks
     createSubtask: (taskId: string, title: string) => {
@@ -899,8 +1162,11 @@ export function useWorkspace() {
     data,
     activeUserId,
     loading,
+    isRefreshing,
+    saveStatus,
     error,
     toast,
+    dismissToast,
     backendModeLabel,
     loadBootstrap,
     switchUser,

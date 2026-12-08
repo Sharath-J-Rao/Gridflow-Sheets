@@ -9,7 +9,7 @@ import {
   ViewMode,
 } from './types';
 import { canEdit } from './utils/permissions';
-import { PRIORITY_CONFIG, PRIORITY_ORDER } from './utils/constants';
+import { isOverdue, PRIORITY_CONFIG, PRIORITY_ORDER } from './utils/constants';
 import { getAvailableStatuses } from './utils/grouping';
 import { safeStorage } from './utils/storage';
 import { useWorkspace } from './hooks/useWorkspace';
@@ -25,6 +25,7 @@ import { CreateEntityModal, CreateModalKind } from './components/CreateEntityMod
 import { StatusManagerModal } from './components/StatusManagerModal';
 import { ColumnsModal } from './components/ColumnsModal';
 import { TimesheetModal } from './components/TimesheetModal';
+import { CommandPalette } from './components/CommandPalette';
 
 const THEME_STORAGE_KEY = 'gridflow_theme';
 
@@ -46,8 +47,11 @@ export const App: React.FC = () => {
     data,
     activeUserId,
     loading,
+    isRefreshing,
+    saveStatus,
     error,
     toast,
+    dismissToast,
     backendModeLabel,
     loadBootstrap,
     switchUser,
@@ -61,6 +65,7 @@ export const App: React.FC = () => {
     priority: 'all',
     assigneeId: 'all',
     groupBy: 'status',
+    quickFilter: 'none',
   });
 
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -74,6 +79,7 @@ export const App: React.FC = () => {
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [columnsModalOpen, setColumnsModalOpen] = useState(false);
   const [timesheetOpen, setTimesheetOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [createModal, setCreateModal] = useState<CreateModalKind | null>(null);
@@ -90,8 +96,15 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+
       if (e.key === 'Escape') {
-        if (createModal) setCreateModal(null);
+        if (commandPaletteOpen) setCommandPaletteOpen(false);
+        else if (createModal) setCreateModal(null);
         else if (shareTarget) setShareTarget(null);
         else if (membersOpen) setMembersOpen(false);
         else if (backendModalOpen) setBackendModalOpen(false);
@@ -121,6 +134,7 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    commandPaletteOpen,
     createModal,
     shareTarget,
     membersOpen,
@@ -169,6 +183,31 @@ export const App: React.FC = () => {
           t.title.toLowerCase().includes(q) ||
           t.description.toLowerCase().includes(q) ||
           t.tags.some((tag) => tag.toLowerCase().includes(q))
+      );
+    }
+
+    const qf = filters.quickFilter || 'none';
+    if (qf === 'due_today') {
+      const today = new Date().toISOString().slice(0, 10);
+      list = list.filter((t) => t.dueDate && t.dueDate.slice(0, 10) === today);
+    } else if (qf === 'overdue') {
+      list = list.filter((t) => isOverdue(t.dueDate, t.status));
+    } else if (qf === 'high_urgent') {
+      list = list.filter((t) => t.priority === 'urgent' || t.priority === 'high');
+    } else if (qf === 'my_tasks') {
+      list = list.filter((t) => t.assigneeIds.includes(data.currentUser.id));
+    } else if (qf === 'blocked') {
+      const deps = data.dependencies || [];
+      list = list.filter((t) =>
+        deps.some((d) => {
+          if (d.taskId !== t.id || d.type !== 'waiting_on') return false;
+          const rel = data.tasks.find((other) => other.id === d.relatedTaskId);
+          return (
+            rel &&
+            rel.status.toUpperCase() !== 'COMPLETE' &&
+            rel.status.toUpperCase() !== 'DONE'
+          );
+        })
       );
     }
 
@@ -341,6 +380,9 @@ export const App: React.FC = () => {
           onOpenColumns={() => setColumnsModalOpen(true)}
           onOpenTimesheet={() => setTimesheetOpen(true)}
           onToggleMobileSidebar={() => setMobileSidebarOpen((v) => !v)}
+          saveStatus={saveStatus}
+          isRefreshing={isRefreshing}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
         />
 
         <main className="workspace-content">
@@ -625,7 +667,54 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {toast && <div className="toast-banner">{toast}</div>}
+      {commandPaletteOpen && (
+        <CommandPalette
+          data={data}
+          viewMode={viewMode}
+          theme={theme}
+          canCreateTask={canCreateTaskInView}
+          onClose={() => setCommandPaletteOpen(false)}
+          onSelectNav={(nav) => setSelection(nav)}
+          onOpenTask={(taskId) => setSelectedTaskId(taskId)}
+          onChangeView={setViewMode}
+          onToggleTheme={toggleTheme}
+          onOpenNewTask={() =>
+            setCreateModal({
+              kind: 'task',
+              defaultListId: defaultListId || undefined,
+            })
+          }
+          onOpenTimesheet={() => setTimesheetOpen(true)}
+          onOpenColumns={() => setColumnsModalOpen(true)}
+          onOpenStatuses={() => setStatusModalOpen(true)}
+          onOpenMembers={() => setMembersOpen(true)}
+        />
+      )}
+
+      {toast && (
+        <div className="toast-banner">
+          <span>{toast.message}</span>
+          {toast.onUndo && (
+            <button
+              type="button"
+              className="toast-undo-btn"
+              onClick={() => {
+                toast.onUndo?.();
+              }}
+            >
+              {toast.undoLabel || 'Undo'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="toast-close-btn"
+            onClick={dismissToast}
+            aria-label="Dismiss notification"
+          >
+            ×
+          </button>
+        </div>
+      )}
     </div>
   );
 };

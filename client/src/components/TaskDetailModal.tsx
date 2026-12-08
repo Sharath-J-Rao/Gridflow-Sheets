@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   CheckCircle2,
@@ -165,10 +165,28 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const [depTaskId, setDepTaskId] = useState(otherTasks[0]?.id || '');
   const [depType, setDepType] = useState<DependencyType>('waiting_on');
 
+  const descTimerRef = useRef<number | null>(null);
+  const customFieldTimersRef = useRef<Record<string, number>>({});
+  const [customDrafts, setCustomDrafts] = useState<Record<string, string>>({});
+
   useEffect(() => {
     setTitle(task.title);
     setDescription(task.description || '');
+    setCustomDrafts({});
+    if (descTimerRef.current) {
+      window.clearTimeout(descTimerRef.current);
+      descTimerRef.current = null;
+    }
+    Object.values(customFieldTimersRef.current).forEach((t) => window.clearTimeout(t));
+    customFieldTimersRef.current = {};
   }, [task.id, task.title, task.description]);
+
+  useEffect(() => {
+    return () => {
+      if (descTimerRef.current) window.clearTimeout(descTimerRef.current);
+      Object.values(customFieldTimersRef.current).forEach((t) => window.clearTimeout(t));
+    };
+  }, []);
 
   const space = data.spaces.find((s) => s.id === task.spaceId);
   const folder = task.folderId
@@ -502,8 +520,38 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                             className="form-input"
                             disabled={!editable}
                             placeholder={isUrl ? 'https://...' : `Enter ${col.name}...`}
-                            defaultValue={strVal}
+                            value={
+                              customDrafts[col.id] !== undefined ? customDrafts[col.id] : strVal
+                            }
+                            onChange={(e) => {
+                              const rawVal = e.target.value;
+                              setCustomDrafts((prev) => ({ ...prev, [col.id]: rawVal }));
+                              if (customFieldTimersRef.current[col.id]) {
+                                window.clearTimeout(customFieldTimersRef.current[col.id]);
+                              }
+                              customFieldTimersRef.current[col.id] = window.setTimeout(() => {
+                                delete customFieldTimersRef.current[col.id];
+                                const nextVal =
+                                  col.customType === 'number'
+                                    ? rawVal === ''
+                                      ? ''
+                                      : Number(rawVal)
+                                    : rawVal;
+                                if (nextVal !== (val ?? '')) {
+                                  onUpdateTask(task.id, {
+                                    customFields: {
+                                      ...(task.customFields || {}),
+                                      [col.id]: nextVal,
+                                    },
+                                  });
+                                }
+                              }, 400);
+                            }}
                             onBlur={(e) => {
+                              if (customFieldTimersRef.current[col.id]) {
+                                window.clearTimeout(customFieldTimersRef.current[col.id]);
+                                delete customFieldTimersRef.current[col.id];
+                              }
                               const nextVal =
                                 col.customType === 'number'
                                   ? e.target.value === ''
@@ -660,8 +708,25 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                   : 'Read-only description'
               }
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                const nextDesc = e.target.value;
+                setDescription(nextDesc);
+                if (!editable) return;
+                if (descTimerRef.current) {
+                  window.clearTimeout(descTimerRef.current);
+                }
+                descTimerRef.current = window.setTimeout(() => {
+                  descTimerRef.current = null;
+                  if (nextDesc !== task.description) {
+                    onUpdateTask(task.id, { description: nextDesc });
+                  }
+                }, 400);
+              }}
               onBlur={() => {
+                if (descTimerRef.current) {
+                  window.clearTimeout(descTimerRef.current);
+                  descTimerRef.current = null;
+                }
                 if (editable && description !== task.description) {
                   onUpdateTask(task.id, { description });
                 }

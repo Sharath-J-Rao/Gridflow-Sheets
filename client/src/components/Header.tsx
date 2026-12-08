@@ -1,10 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
+  Check,
   Clock,
   Columns,
+  Command,
   Database,
   Kanban,
   List as ListIcon,
+  Loader2,
   Menu,
   Moon,
   Plus,
@@ -15,6 +19,7 @@ import {
   Sun,
   Tag,
 } from 'lucide-react';
+import { SaveStatus } from '../hooks/useWorkspace';
 import { formatClock, getElapsedSeconds } from '../utils/time';
 import {
   AccessLevel,
@@ -23,6 +28,7 @@ import {
   FilterState,
   GroupBy,
   NavSelection,
+  QuickFilter,
   ViewMode,
 } from '../types';
 import {
@@ -53,6 +59,9 @@ interface HeaderProps {
   onOpenColumns: () => void;
   onOpenTimesheet: () => void;
   onToggleMobileSidebar: () => void;
+  saveStatus: SaveStatus;
+  isRefreshing: boolean;
+  onOpenCommandPalette: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -76,6 +85,9 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenColumns,
   onOpenTimesheet,
   onToggleMobileSidebar,
+  saveStatus,
+  isRefreshing,
+  onOpenCommandPalette,
 }) => {
   const activeTimer = (data.timeLogs || []).find(
     (tl) => tl.userId === data.currentUser.id && tl.isRunning
@@ -183,6 +195,50 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         <div className="header-right">
+          {/* Background Save / Sync Indicator */}
+          {(saveStatus !== 'idle' || isRefreshing) && (
+            <span
+              className={`save-status-pill save-${saveStatus !== 'idle' ? saveStatus : 'refreshing'}`}
+              title={
+                saveStatus === 'saving'
+                  ? 'Saving changes to Google Sheets...'
+                  : saveStatus === 'saved'
+                  ? 'All changes saved to Google Sheets'
+                  : saveStatus === 'error'
+                  ? 'Could not sync last change'
+                  : 'Refreshing workspace in background...'
+              }
+            >
+              {saveStatus === 'saving' || (saveStatus === 'idle' && isRefreshing) ? (
+                <Loader2 size={12} className="spin-icon" />
+              ) : saveStatus === 'saved' ? (
+                <Check size={12} />
+              ) : (
+                <AlertCircle size={12} />
+              )}
+              <span>
+                {saveStatus === 'saving'
+                  ? 'Saving...'
+                  : saveStatus === 'saved'
+                  ? 'Saved'
+                  : saveStatus === 'error'
+                  ? 'Sync error'
+                  : 'Syncing...'}
+              </span>
+            </span>
+          )}
+
+          {/* Command Palette Trigger */}
+          <button
+            type="button"
+            className="btn-ghost-sm cmd-trigger-btn"
+            onClick={onOpenCommandPalette}
+            title="Command Palette (Ctrl+K / Cmd+K)"
+          >
+            <Command size={13} />
+            <span>Ctrl+K</span>
+          </button>
+
           {/* View Tabs: ONLY List and Board */}
           <div className="view-tabs" role="tablist" aria-label="Views">
             <button
@@ -355,6 +411,35 @@ export const Header: React.FC<HeaderProps> = ({
             <Columns size={13} />
             <span>Columns</span>
           </button>
+
+          <div className="quick-filter-chips" role="group" aria-label="Quick filters">
+            {(
+              [
+                { id: 'due_today', label: 'Due Today' },
+                { id: 'overdue', label: 'Overdue' },
+                { id: 'blocked', label: 'Blocked' },
+                { id: 'high_urgent', label: 'High / Urgent' },
+                { id: 'my_tasks', label: 'My Tasks' },
+              ] as { id: QuickFilter; label: string }[]
+            ).map((chip) => {
+              const active = (filters.quickFilter || 'none') === chip.id;
+              return (
+                <button
+                  key={chip.id}
+                  type="button"
+                  className={`quick-chip ${active ? 'active' : ''}`}
+                  onClick={() =>
+                    onChangeFilters({
+                      ...filters,
+                      quickFilter: active ? 'none' : chip.id,
+                    })
+                  }
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <button
