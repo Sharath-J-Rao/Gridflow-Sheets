@@ -1,0 +1,422 @@
+import React, { useState } from 'react';
+import {
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  GitBranch,
+  MessageSquare,
+  Plus,
+  Share2,
+  Trash2,
+} from 'lucide-react';
+import {
+  BootstrapPayload,
+  GroupBy,
+  Task,
+  TaskPriority,
+} from '../types';
+import {
+  formatShortDate,
+  isOverdue,
+  PRIORITY_CONFIG,
+  PRIORITY_ORDER,
+} from '../utils/constants';
+import { getAvailableStatuses, groupTasks } from '../utils/grouping';
+import { canEdit, canFullEdit } from '../utils/permissions';
+import { AvatarStack } from './Avatar';
+import { PriorityFlag } from './PriorityFlag';
+
+interface ListViewProps {
+  data: BootstrapPayload;
+  tasks: Task[];
+  groupBy: GroupBy;
+  activeSpaceId?: string;
+  defaultListId: string | null;
+  onSelectTask: (taskId: string) => void;
+  onUpdateTask: (taskId: string, patch: Partial<Task>) => Promise<void>;
+  onDeleteTask: (taskId: string) => Promise<void>;
+  onQuickCreateTask: (payload: {
+    listId: string;
+    title: string;
+    status?: string;
+    priority?: TaskPriority;
+    assigneeIds?: string[];
+  }) => Promise<void>;
+  onToggleSubtask: (subtaskId: string, completed: boolean) => Promise<void>;
+  onOpenShareTask: (task: Task) => void;
+}
+
+export const ListView: React.FC<ListViewProps> = ({
+  data,
+  tasks,
+  groupBy,
+  activeSpaceId,
+  defaultListId,
+  onSelectTask,
+  onUpdateTask,
+  onDeleteTask,
+  onQuickCreateTask,
+  onToggleSubtask,
+  onOpenShareTask,
+}) => {
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
+  const [addingGroupKey, setAddingGroupKey] = useState<string | null>(null);
+  const [quickTitle, setQuickTitle] = useState('');
+
+  const groups = groupTasks(tasks, groupBy, data, activeSpaceId);
+  const allStatuses = getAvailableStatuses(data, activeSpaceId);
+
+  const toggleGroup = (key: string) => {
+    setCollapsedGroups((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleTaskExpand = (taskId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpandedTasks((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
+  };
+
+  const canCreateInDefaultList =
+    Boolean(defaultListId) &&
+    canEdit(defaultListId ? data.effectivePermissions.lists[defaultListId] : null);
+
+  const handleQuickAdd = async (
+    e: React.FormEvent,
+    group: ReturnType<typeof groupTasks>[number]
+  ) => {
+    e.preventDefault();
+    if (!quickTitle.trim() || !defaultListId) return;
+    const title = quickTitle.trim();
+    setQuickTitle('');
+    setAddingGroupKey(null);
+    await onQuickCreateTask({
+      listId: defaultListId,
+      title,
+      status: group.statusName,
+      priority: group.priorityValue,
+      assigneeIds: group.assigneeId ? [group.assigneeId] : undefined,
+    });
+  };
+
+  return (
+    <div className="list-view">
+      {groups.map((group) => {
+        const isCollapsed = Boolean(collapsedGroups[group.key]);
+
+        return (
+          <section key={group.key} className="list-group">
+            <div className="list-group-header" onClick={() => toggleGroup(group.key)}>
+              <button className="tree-chevron" type="button">
+                {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+              </button>
+              <span
+                className="status-pill"
+                style={{ backgroundColor: group.color }}
+              >
+                {group.label}
+              </span>
+              <span className="group-count">{group.tasks.length}</span>
+              {canCreateInDefaultList && (
+                <button
+                  type="button"
+                  className="group-add-btn"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCollapsedGroups((p) => ({ ...p, [group.key]: false }));
+                    setAddingGroupKey(group.key);
+                    setQuickTitle('');
+                  }}
+                >
+                  <Plus size={13} />
+                  <span>Add Task</span>
+                </button>
+              )}
+            </div>
+
+            {!isCollapsed && (
+              <div className="list-table">
+                <div className="list-table-head">
+                  <div className="col-name">NAME</div>
+                  <div className="col-assignee">ASSIGNEE</div>
+                  <div className="col-due">DUE DATE</div>
+                  <div className="col-priority">PRIORITY</div>
+                  <div className="col-status">STATUS</div>
+                  <div className="col-actions"></div>
+                </div>
+
+                {group.tasks.map((task) => {
+                  const taskAccess = data.effectivePermissions.tasks[task.id];
+                  const editable = canEdit(taskAccess);
+                  const fullEditable = canFullEdit(taskAccess);
+
+                  const taskSubtasks = data.subtasks.filter((s) => s.taskId === task.id);
+                  const completedSubs = taskSubtasks.filter((s) => s.completed).length;
+                  const commentCount = data.comments.filter((c) => c.taskId === task.id).length;
+                  const assignees = data.users.filter((u) => task.assigneeIds.includes(u.id));
+                  const overdue = isOverdue(task.dueDate, task.status);
+                  const isExpanded = Boolean(expandedTasks[task.id]);
+
+                  const statusDef = allStatuses.find(
+                    (s) => s.name.toUpperCase() === task.status.toUpperCase()
+                  );
+                  const listObj = data.lists.find((l) => l.id === task.listId);
+
+                  return (
+                    <React.Fragment key={task.id}>
+                      <div
+                        className="list-row"
+                        onClick={() => onSelectTask(task.id)}
+                      >
+                        <div className="col-name">
+                          {taskSubtasks.length > 0 ? (
+                            <button
+                              type="button"
+                              className="tree-chevron"
+                              onClick={(e) => toggleTaskExpand(task.id, e)}
+                              title="Show subtasks"
+                            >
+                              {isExpanded ? (
+                                <ChevronDown size={13} />
+                              ) : (
+                                <ChevronRight size={13} />
+                              )}
+                            </button>
+                          ) : (
+                            <span className="chevron-spacer" />
+                          )}
+
+                          <span
+                            className="status-dot"
+                            style={{ backgroundColor: statusDef?.color || '#87909E' }}
+                          />
+
+                          <span className="task-title-text">{task.title}</span>
+
+                          {listObj && (
+                            <span className="list-origin-chip">{listObj.name}</span>
+                          )}
+
+                          {taskSubtasks.length > 0 && (
+                            <span className="meta-chip" title="Subtasks">
+                              <GitBranch size={11} />
+                              {completedSubs}/{taskSubtasks.length}
+                            </span>
+                          )}
+
+                          {commentCount > 0 && (
+                            <span className="meta-chip" title="Comments">
+                              <MessageSquare size={11} />
+                              {commentCount}
+                            </span>
+                          )}
+
+                          {task.tags.map((tag) => (
+                            <span key={tag} className="tag-pill">
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+
+                        <div className="col-assignee">
+                          <AvatarStack users={assignees} />
+                        </div>
+
+                        <div className="col-due">
+                          {task.dueDate ? (
+                            <span className={`due-text ${overdue ? 'overdue' : ''}`}>
+                              <Calendar size={12} />
+                              {formatShortDate(task.dueDate)}
+                            </span>
+                          ) : (
+                            <span className="muted-dash">—</span>
+                          )}
+                        </div>
+
+                        <div
+                          className="col-priority"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {editable ? (
+                            <select
+                              className="inline-select"
+                              aria-label="Task priority"
+                              value={task.priority}
+                              style={{
+                                color:
+                                  PRIORITY_CONFIG[task.priority]?.color || '#64748B',
+                              }}
+                              onChange={(e) =>
+                                onUpdateTask(task.id, {
+                                  priority: e.target.value as TaskPriority,
+                                })
+                              }
+                            >
+                              {PRIORITY_ORDER.map((p) => (
+                                <option key={p} value={p}>
+                                  {PRIORITY_CONFIG[p].label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <PriorityFlag priority={task.priority} showLabel />
+                          )}
+                        </div>
+
+                        <div
+                          className="col-status"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {editable ? (
+                            <select
+                              className="inline-status-select"
+                              aria-label="Task status"
+                              value={task.status}
+                              style={{
+                                backgroundColor: statusDef?.color || '#87909E',
+                              }}
+                              onChange={(e) =>
+                                onUpdateTask(task.id, { status: e.target.value })
+                              }
+                            >
+                              {allStatuses.map((s) => (
+                                <option key={s.id} value={s.name}>
+                                  {s.name}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span
+                              className="status-pill-sm"
+                              style={{
+                                backgroundColor: statusDef?.color || '#87909E',
+                              }}
+                            >
+                              {task.status}
+                            </span>
+                          )}
+                        </div>
+
+                        <div
+                          className="col-actions"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {fullEditable && (
+                            <>
+                              <button
+                                type="button"
+                                className="icon-btn-xs"
+                                title="Share Task"
+                                onClick={() => onOpenShareTask(task)}
+                              >
+                                <Share2 size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className="icon-btn-xs danger"
+                                title="Delete Task"
+                                onClick={() => onDeleteTask(task.id)}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Expandable Subtasks */}
+                      {isExpanded &&
+                        taskSubtasks.map((sub) => (
+                          <div
+                            key={sub.id}
+                            className="list-subtask-row"
+                            onClick={() => onSelectTask(task.id)}
+                          >
+                            <div className="col-name subtask-indent">
+                              <button
+                                type="button"
+                                className="subtask-check-btn"
+                                disabled={!editable}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onToggleSubtask(sub.id, !sub.completed);
+                                }}
+                              >
+                                {sub.completed ? (
+                                  <CheckCircle2 size={14} className="check-done" />
+                                ) : (
+                                  <Circle size={14} className="muted-icon" />
+                                )}
+                              </button>
+                              <span
+                                className={
+                                  sub.completed ? 'subtask-title done' : 'subtask-title'
+                                }
+                              >
+                                {sub.title}
+                              </span>
+                            </div>
+                            <div className="col-assignee" />
+                            <div className="col-due">
+                              {sub.dueDate ? formatShortDate(sub.dueDate) : ''}
+                            </div>
+                            <div className="col-priority">
+                              <PriorityFlag priority={sub.priority} />
+                            </div>
+                            <div className="col-status">
+                              <span className="subtask-status-text">
+                                {sub.completed ? 'DONE' : sub.status}
+                              </span>
+                            </div>
+                            <div className="col-actions" />
+                          </div>
+                        ))}
+                    </React.Fragment>
+                  );
+                })}
+
+                {/* Inline + Add Task row */}
+                {addingGroupKey === group.key && (
+                  <form
+                    className="inline-add-row"
+                    onSubmit={(e) => handleQuickAdd(e, group)}
+                  >
+                    <input
+                      type="text"
+                      className="inline-add-input"
+                      autoFocus
+                      placeholder="Task name... (Press Enter to save, Esc to cancel)"
+                      value={quickTitle}
+                      onChange={(e) => setQuickTitle(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setAddingGroupKey(null);
+                          setQuickTitle('');
+                        }
+                      }}
+                    />
+                    <button type="submit" className="btn-primary-sm">
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost-sm"
+                      onClick={() => setAddingGroupKey(null)}
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                )}
+
+                {group.tasks.length === 0 && addingGroupKey !== group.key && (
+                  <div className="group-empty-row">No tasks in {group.label}</div>
+                )}
+              </div>
+            )}
+          </section>
+        );
+      })}
+    </div>
+  );
+};

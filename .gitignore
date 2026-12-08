@@ -1,0 +1,15 @@
+# Dependencies & build outputs
+node_modules/
+client/node_modules/
+client/dist/
+apps-script/node_modules/
+apps-script/index.html
+
+# Local clasp binding (bound to user's personal Sheet/Script ID)
+apps-script/.clasp.json
+
+# Environment & logs
+.env
+.env.*
+*.log
+.DS_Store

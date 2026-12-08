@@ -1,0 +1,277 @@
+import React from 'react';
+import {
+  Database,
+  Kanban,
+  List as ListIcon,
+  Moon,
+  Plus,
+  Search,
+  Settings,
+  Share2,
+  Sun,
+} from 'lucide-react';
+import {
+  AccessLevel,
+  BootstrapPayload,
+  EntityType,
+  FilterState,
+  GroupBy,
+  NavSelection,
+  ViewMode,
+} from '../types';
+import {
+  accessLevelBadgeClass,
+  accessLevelLabel,
+  canEdit,
+  canFullEdit,
+} from '../utils/permissions';
+
+interface HeaderProps {
+  data: BootstrapPayload;
+  selection: NavSelection;
+  viewMode: ViewMode;
+  onChangeView: (v: ViewMode) => void;
+  filters: FilterState;
+  onChangeFilters: (f: FilterState) => void;
+  currentAccess: AccessLevel | null;
+  canCreateTaskInView: boolean;
+  onOpenNewTask: () => void;
+  onOpenShareCurrent: (entityType: EntityType, entityId: string, name: string) => void;
+  backendModeLabel: string;
+  onOpenBackendSettings: () => void;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
+}
+
+export const Header: React.FC<HeaderProps> = ({
+  data,
+  selection,
+  viewMode,
+  onChangeView,
+  filters,
+  onChangeFilters,
+  currentAccess,
+  canCreateTaskInView,
+  onOpenNewTask,
+  onOpenShareCurrent,
+  backendModeLabel,
+  onOpenBackendSettings,
+  theme,
+  onToggleTheme,
+}) => {
+  const getBreadcrumb = (): {
+    parts: string[];
+    shareTarget: { type: EntityType; id: string; name: string } | null;
+  } => {
+    if (selection.type === 'everything') {
+      return { parts: ['Everything'], shareTarget: null };
+    }
+    if (selection.type === 'assigned') {
+      return { parts: ['Assigned to me'], shareTarget: null };
+    }
+    const space = data.spaces.find((s) => s.id === selection.spaceId);
+    if (selection.type === 'space') {
+      return {
+        parts: [space?.name || 'Space'],
+        shareTarget: space ? { type: 'space', id: space.id, name: space.name } : null,
+      };
+    }
+    if (selection.type === 'folder') {
+      const folder = data.folders.find((f) => f.id === selection.folderId);
+      return {
+        parts: [space?.name || 'Space', folder?.name || 'Folder'],
+        shareTarget: folder ? { type: 'folder', id: folder.id, name: folder.name } : null,
+      };
+    }
+    const folder = selection.folderId
+      ? data.folders.find((f) => f.id === selection.folderId)
+      : null;
+    const list = data.lists.find((l) => l.id === selection.listId);
+    const parts = [space?.name || 'Space'];
+    if (folder) parts.push(folder.name);
+    parts.push(list?.name || 'List');
+    return {
+      parts,
+      shareTarget: list ? { type: 'list', id: list.id, name: list.name } : null,
+    };
+  };
+
+  const { parts, shareTarget } = getBreadcrumb();
+
+  return (
+    <header className="top-header">
+      {/* Row 1: Breadcrumb + Access Badge + View Switcher + Backend Pill */}
+      <div className="header-top-row">
+        <div className="header-left">
+          <nav className="breadcrumb" aria-label="Breadcrumb">
+            {parts.map((part, idx) => (
+              <React.Fragment key={idx}>
+                {idx > 0 && <span className="breadcrumb-sep">/</span>}
+                <span
+                  className={
+                    idx === parts.length - 1 ? 'breadcrumb-current' : 'breadcrumb-parent'
+                  }
+                >
+                  {part}
+                </span>
+              </React.Fragment>
+            ))}
+          </nav>
+
+          {currentAccess && (
+            <span
+              className={`access-badge ${accessLevelBadgeClass(currentAccess)}`}
+              title={`Your effective permission here: ${accessLevelLabel(currentAccess)}`}
+            >
+              {accessLevelLabel(currentAccess)}
+            </span>
+          )}
+
+          {shareTarget && canFullEdit(currentAccess) && (
+            <button
+              className="btn-ghost-sm"
+              onClick={() =>
+                onOpenShareCurrent(shareTarget.type, shareTarget.id, shareTarget.name)
+              }
+              title="Manage permissions"
+            >
+              <Share2 size={13} />
+              <span>Share</span>
+            </button>
+          )}
+        </div>
+
+        <div className="header-right">
+          {/* View Tabs: ONLY List and Board */}
+          <div className="view-tabs" role="tablist" aria-label="Views">
+            <button
+              role="tab"
+              aria-selected={viewMode === 'list'}
+              className={`view-tab ${viewMode === 'list' ? 'active' : ''}`}
+              onClick={() => onChangeView('list')}
+            >
+              <ListIcon size={14} />
+              <span>List</span>
+            </button>
+            <button
+              role="tab"
+              aria-selected={viewMode === 'board'}
+              className={`view-tab ${viewMode === 'board' ? 'active' : ''}`}
+              onClick={() => onChangeView('board')}
+            >
+              <Kanban size={14} />
+              <span>Board</span>
+            </button>
+          </div>
+
+          {/* Google Sheets / Apps Script Status Pill + Settings */}
+          <button
+            className="backend-pill"
+            onClick={onOpenBackendSettings}
+            title="Configure Local Demo Backend or Google Sheets / Apps Script"
+          >
+            <Database size={13} />
+            <span>{backendModeLabel}</span>
+            <Settings size={13} className="muted-icon" />
+          </button>
+
+          {/* Theme Toggle */}
+          <button
+            type="button"
+            className="theme-toggle-btn"
+            onClick={onToggleTheme}
+            title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            aria-label={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          >
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
+        </div>
+      </div>
+
+      {/* Row 2: Filter Bar + Group By + Add Task */}
+      <div className="header-filter-row">
+        <div className="filter-controls">
+          <div className="search-box">
+            <Search size={14} className="muted-icon" />
+            <input
+              type="text"
+              placeholder="Search tasks, tags..."
+              value={filters.search}
+              onChange={(e) =>
+                onChangeFilters({ ...filters, search: e.target.value })
+              }
+            />
+          </div>
+
+          <select
+            className="filter-select"
+            aria-label="Filter by priority"
+            value={filters.priority}
+            onChange={(e) =>
+              onChangeFilters({ ...filters, priority: e.target.value })
+            }
+          >
+            <option value="all">Priority: All</option>
+            <option value="urgent">Urgent</option>
+            <option value="high">High</option>
+            <option value="normal">Normal</option>
+            <option value="low">Low</option>
+            <option value="none">None</option>
+          </select>
+
+          <select
+            className="filter-select"
+            aria-label="Filter by assignee"
+            value={filters.assigneeId}
+            onChange={(e) =>
+              onChangeFilters({ ...filters, assigneeId: e.target.value })
+            }
+          >
+            <option value="all">Assignee: All</option>
+            <option value="unassigned">Unassigned</option>
+            {data.users.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="group-by-wrap">
+            <span className="group-by-label">Group by:</span>
+            <select
+              className="filter-select"
+              aria-label="Group by"
+              value={filters.groupBy}
+              onChange={(e) =>
+                onChangeFilters({
+                  ...filters,
+                  groupBy: e.target.value as GroupBy,
+                })
+              }
+            >
+              <option value="status">Status</option>
+              <option value="priority">Priority</option>
+              <option value="assignee">Assignee</option>
+            </select>
+          </div>
+        </div>
+
+        <button
+          className="btn-primary"
+          disabled={!canCreateTaskInView}
+          title={
+            canCreateTaskInView
+              ? 'Create a new task'
+              : canEdit(currentAccess)
+              ? 'No writable list in current view'
+              : 'You need Edit or Full Edit permission to create tasks'
+          }
+          onClick={onOpenNewTask}
+        >
+          <Plus size={15} />
+          <span>Add Task</span>
+        </button>
+      </div>
+    </header>
+  );
+};

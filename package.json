@@ -1,0 +1,11 @@
+{
+  "name": "taskflow-clickup-sheets",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ClickUp clone with List & Board views, Dark Mode, ClickUp permissions, and Google Sheets / Apps Script backend",
+  "scripts": {
+    "dev": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "build:gas": "npm --prefix client run build:gas"
+  }
+}

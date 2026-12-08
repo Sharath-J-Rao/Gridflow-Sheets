@@ -1,0 +1,163 @@
+export type WorkspaceRole = 'owner' | 'admin' | 'member' | 'guest';
+
+export type AccessLevel = 'full_edit' | 'edit' | 'comment' | 'view_only';
+
+export type EntityType = 'space' | 'folder' | 'list' | 'task';
+
+export type TaskPriority = 'urgent' | 'high' | 'normal' | 'low' | 'none';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  avatarColor: string;
+  initials: string;
+  workspaceRole: WorkspaceRole;
+  createdAt: string;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  color: string;
+  ownerId: string;
+  createdAt: string;
+}
+
+export interface StatusDef {
+  id: string;
+  name: string;
+  color: string;
+  order: number;
+  type: 'open' | 'in_progress' | 'closed';
+}
+
+export interface Space {
+  id: string;
+  workspaceId: string;
+  name: string;
+  color: string;
+  icon: string;
+  isPrivate: boolean;
+  ownerId: string;
+  statuses: StatusDef[];
+  order: number;
+  createdAt: string;
+}
+
+export interface Folder {
+  id: string;
+  spaceId: string;
+  name: string;
+  isPrivate: boolean;
+  ownerId: string;
+  order: number;
+  createdAt: string;
+}
+
+export interface TaskList {
+  id: string;
+  spaceId: string;
+  folderId: string | null;
+  name: string;
+  description: string;
+  isPrivate: boolean;
+  ownerId: string;
+  order: number;
+  createdAt: string;
+}
+
+export interface ChecklistItem {
+  id: string;
+  taskId: string;
+  title: string;
+  completed: boolean;
+  order: number;
+}
+
+export interface Subtask {
+  id: string;
+  taskId: string;
+  title: string;
+  status: string;
+  completed: boolean;
+  assigneeId: string | null;
+  priority: TaskPriority;
+  dueDate: string | null;
+  order: number;
+  createdAt: string;
+}
+
+export interface Comment {
+  id: string;
+  taskId: string;
+  userId: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface Task {
+  id: string;
+  listId: string;
+  spaceId: string;
+  folderId: string | null;
+  title: string;
+  description: string;
+  status: string;
+  priority: TaskPriority;
+  assigneeIds: string[];
+  creatorId: string;
+  dueDate: string | null;
+  startDate: string | null;
+  tags: string[];
+  timeEstimateMinutes: number | null;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PermissionEntry {
+  id: string;
+  entityType: EntityType;
+  entityId: string;
+  userId: string;
+  accessLevel: AccessLevel;
+  grantedBy: string;
+  createdAt: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  taskId: string;
+  userId: string;
+  action: string;
+  details: string;
+  createdAt: string;
+}
+
+export interface AppConfig {
+  mode: 'local' | 'apps_script';
+  appsScriptUrl: string;
+  spreadsheetId?: string;
+}
+
+export interface BootstrapPayload {
+  currentUser: User;
+  users: User[];
+  workspace: Workspace;
+  spaces: Space[];
+  folders: Folder[];
+  lists: TaskList[];
+  tasks: Task[];
+  subtasks: Subtask[];
+  checklists: ChecklistItem[];
+  comments: Comment[];
+  permissions: PermissionEntry[];
+  activities: ActivityEntry[];
+  effectivePermissions: {
+    spaces: Record<string, AccessLevel | null>;
+    folders: Record<string, AccessLevel | null>;
+    lists: Record<string, AccessLevel | null>;
+    tasks: Record<string, AccessLevel | null>;
+  };
+}

@@ -1,0 +1,367 @@
+import {
+  AccessLevel,
+  BootstrapPayload,
+  ChecklistItem,
+  Comment,
+  DirectConnectionConfig,
+  EntityType,
+  Folder,
+  PermissionEntry,
+  Space,
+  Subtask,
+  Task,
+  TaskList,
+  User,
+  WorkspaceRole,
+} from '../types';
+
+const DIRECT_CONFIG_KEY = 'taskflow_direct_config_v1';
+
+interface GasRunner {
+  withSuccessHandler: (cb: (res: unknown) => void) => {
+    withFailureHandler: (errCb: (err: unknown) => void) => {
+      gasApi: (action: string, userId: string, payload: Record<string, unknown>) => void;
+    };
+  };
+}
+
+function getGasRunner(): GasRunner | null {
+  if (typeof window === 'undefined') return null;
+  const g = (window as unknown as { google?: { script?: { run?: GasRunner } } }).google;
+  return g?.script?.run ?? null;
+}
+
+export function isAppsScriptHost(): boolean {
+  return getGasRunner() !== null;
+}
+
+function gasRun<T>(
+  action: string,
+  userId: string,
+  payload: Record<string, unknown> = {}
+): Promise<T> {
+  const runner = getGasRunner();
+  if (!runner) {
+    return Promise.reject(new Error('Not running inside Google Apps Script HtmlService.'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    runner
+      .withSuccessHandler((res: unknown) => {
+        try {
+          const parsed = typeof res === 'string' ? JSON.parse(res) : res;
+          const errObj = parsed as { error?: string } | null;
+          if (errObj?.error) {
+            reject(new Error(errObj.error));
+            return;
+          }
+          resolve(parsed as T);
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error(String(err)));
+        }
+      })
+      .withFailureHandler((err: unknown) => {
+        reject(err instanceof Error ? err : new Error(String(err)));
+      })
+      .gasApi(action, userId, payload);
+  });
+}
+
+export function getDirectConnectionConfig(): DirectConnectionConfig {
+  try {
+    const raw = localStorage.getItem(DIRECT_CONFIG_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as DirectConnectionConfig;
+      return {
+        transport: 'direct_apps_script',
+        directAppsScriptUrl: parsed.directAppsScriptUrl || '',
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { transport: 'direct_apps_script', directAppsScriptUrl: '' };
+}
+
+export function saveDirectConnectionConfig(cfg: DirectConnectionConfig): void {
+  localStorage.setItem(DIRECT_CONFIG_KEY, JSON.stringify(cfg));
+}
+
+async function appsScriptGet<T>(
+  baseUrl: string,
+  action: string,
+  params: Record<string, string> = {}
+): Promise<T> {
+  const url = new URL(baseUrl);
+  url.searchParams.set('action', action);
+  for (const [k, v] of Object.entries(params)) {
+    url.searchParams.set(k, v);
+  }
+  const res = await fetch(url.toString(), { method: 'GET' });
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    throw new Error(`Invalid response from Apps Script: ${text.slice(0, 160)}`);
+  }
+  const errObj = data as { error?: string; status?: number } | null;
+  if (!res.ok || errObj?.error) {
+    throw new Error(errObj?.error || `Apps Script error (${res.status})`);
+  }
+  return data as T;
+}
+
+async function appsScriptPost<T>(
+  baseUrl: string,
+  action: string,
+  userId: string,
+  payload: Record<string, unknown> = {}
+): Promise<T> {
+  const res = await fetch(baseUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action, userId, payload }),
+  });
+  const text = await res.text();
+  let data: unknown = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    throw new Error(`Invalid response from Apps Script: ${text.slice(0, 160)}`);
+  }
+  const errObj = data as { error?: string; status?: number } | null;
+  if (!res.ok || errObj?.error) {
+    throw new Error(errObj?.error || `Apps Script error (${res.status})`);
+  }
+  return data as T;
+}
+
+function getDirectUrlOrThrow(): string {
+  const cfg = getDirectConnectionConfig();
+  const url = cfg.directAppsScriptUrl.trim();
+  if (!url) {
+    throw new Error(
+      'Not connected to Google Sheets. Open this app from your Google Apps Script Web App URL or configure a Web App URL in Backend Settings.'
+    );
+  }
+  return url;
+}
+
+async function callAction<T>(
+  action: string,
+  userId: string,
+  payload: Record<string, unknown> = {}
+): Promise<T> {
+  if (isAppsScriptHost()) {
+    return gasRun<T>(action, userId, payload);
+  }
+  return appsScriptPost<T>(getDirectUrlOrThrow(), action, userId, payload);
+}
+
+export const api = {
+  async getHealth(): Promise<{ ok: boolean; mode?: string }> {
+    if (isAppsScriptHost()) {
+      return gasRun('health', '');
+    }
+    return appsScriptGet(getDirectUrlOrThrow(), 'health');
+  },
+
+  async testConnection(appsScriptUrl: string): Promise<{ ok: boolean; message?: string; error?: string }> {
+    if (isAppsScriptHost()) {
+      try {
+        await gasRun('health', '');
+        return { ok: true, message: 'Connected natively inside Google Apps Script HtmlService.' };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : 'Connection failed' };
+      }
+    }
+    try {
+      await appsScriptGet(appsScriptUrl, 'health');
+      return { ok: true, message: 'Connected to Google Apps Script Web App.' };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : 'Connection failed' };
+    }
+  },
+
+  async resetDemo(userId: string): Promise<{ ok: boolean }> {
+    return callAction('initSheet', userId, { forceReset: true });
+  },
+
+  async getBootstrap(userId: string): Promise<BootstrapPayload> {
+    if (isAppsScriptHost()) {
+      return gasRun<BootstrapPayload>('bootstrap', userId);
+    }
+    return appsScriptGet<BootstrapPayload>(
+      getDirectUrlOrThrow(),
+      'bootstrap',
+      userId ? { userId } : {}
+    );
+  },
+
+  // Users
+  async createUser(
+    userId: string,
+    payload: { name: string; email: string; workspaceRole: WorkspaceRole; avatarColor?: string }
+  ): Promise<User> {
+    return callAction('createUser', userId, payload);
+  },
+
+  async updateUserRole(
+    userId: string,
+    targetUserId: string,
+    workspaceRole: WorkspaceRole
+  ): Promise<User> {
+    return callAction('updateUserRole', userId, { id: targetUserId, workspaceRole });
+  },
+
+  // Spaces
+  async createSpace(
+    userId: string,
+    payload: { name: string; color: string; icon?: string; isPrivate: boolean }
+  ): Promise<Space> {
+    return callAction('createSpace', userId, payload);
+  },
+
+  async updateSpace(
+    userId: string,
+    spaceId: string,
+    payload: Partial<Pick<Space, 'name' | 'color' | 'isPrivate'>>
+  ): Promise<Space> {
+    return callAction('updateSpace', userId, { id: spaceId, ...payload });
+  },
+
+  async deleteSpace(userId: string, spaceId: string): Promise<void> {
+    await callAction('deleteSpace', userId, { id: spaceId });
+  },
+
+  // Folders
+  async createFolder(
+    userId: string,
+    payload: { spaceId: string; name: string; isPrivate: boolean }
+  ): Promise<Folder> {
+    return callAction('createFolder', userId, payload);
+  },
+
+  async updateFolder(
+    userId: string,
+    folderId: string,
+    payload: Partial<Pick<Folder, 'name' | 'isPrivate'>>
+  ): Promise<Folder> {
+    return callAction('updateFolder', userId, { id: folderId, ...payload });
+  },
+
+  async deleteFolder(userId: string, folderId: string): Promise<void> {
+    await callAction('deleteFolder', userId, { id: folderId });
+  },
+
+  // Lists
+  async createList(
+    userId: string,
+    payload: {
+      spaceId: string;
+      folderId: string | null;
+      name: string;
+      description?: string;
+      isPrivate: boolean;
+    }
+  ): Promise<TaskList> {
+    return callAction('createList', userId, payload);
+  },
+
+  async updateList(
+    userId: string,
+    listId: string,
+    payload: Partial<Pick<TaskList, 'name' | 'description' | 'isPrivate'>>
+  ): Promise<TaskList> {
+    return callAction('updateList', userId, { id: listId, ...payload });
+  },
+
+  async deleteList(userId: string, listId: string): Promise<void> {
+    await callAction('deleteList', userId, { id: listId });
+  },
+
+  // Tasks
+  async createTask(
+    userId: string,
+    payload: Partial<Task> & { listId: string; title: string }
+  ): Promise<Task> {
+    return callAction('createTask', userId, payload);
+  },
+
+  async updateTask(userId: string, taskId: string, payload: Partial<Task>): Promise<Task> {
+    return callAction('updateTask', userId, { id: taskId, ...payload });
+  },
+
+  async deleteTask(userId: string, taskId: string): Promise<void> {
+    await callAction('deleteTask', userId, { id: taskId });
+  },
+
+  // Subtasks
+  async createSubtask(
+    userId: string,
+    payload: { taskId: string; title: string; assigneeId?: string | null }
+  ): Promise<Subtask> {
+    return callAction('createSubtask', userId, payload);
+  },
+
+  async updateSubtask(
+    userId: string,
+    subtaskId: string,
+    payload: Partial<Subtask>
+  ): Promise<Subtask> {
+    return callAction('updateSubtask', userId, { id: subtaskId, ...payload });
+  },
+
+  async deleteSubtask(userId: string, subtaskId: string): Promise<void> {
+    await callAction('deleteSubtask', userId, { id: subtaskId });
+  },
+
+  // Checklists
+  async createChecklist(
+    userId: string,
+    payload: { taskId: string; title: string }
+  ): Promise<ChecklistItem> {
+    return callAction('createChecklist', userId, payload);
+  },
+
+  async updateChecklist(
+    userId: string,
+    checklistId: string,
+    payload: Partial<ChecklistItem>
+  ): Promise<ChecklistItem> {
+    return callAction('updateChecklist', userId, { id: checklistId, ...payload });
+  },
+
+  async deleteChecklist(userId: string, checklistId: string): Promise<void> {
+    await callAction('deleteChecklist', userId, { id: checklistId });
+  },
+
+  // Comments
+  async createComment(
+    userId: string,
+    payload: { taskId: string; content: string }
+  ): Promise<Comment> {
+    return callAction('createComment', userId, payload);
+  },
+
+  async deleteComment(userId: string, commentId: string): Promise<void> {
+    await callAction('deleteComment', userId, { id: commentId });
+  },
+
+  // Permissions
+  async upsertPermission(
+    userId: string,
+    payload: {
+      entityType: EntityType;
+      entityId: string;
+      userId: string;
+      accessLevel: AccessLevel;
+    }
+  ): Promise<PermissionEntry> {
+    return callAction('upsertPermission', userId, payload);
+  },
+
+  async deletePermission(userId: string, permissionId: string): Promise<void> {
+    await callAction('deletePermission', userId, { id: permissionId });
+  },
+};

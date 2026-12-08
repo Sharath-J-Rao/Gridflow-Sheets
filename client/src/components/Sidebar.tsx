@@ -1,0 +1,448 @@
+import React, { useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Folder as FolderIcon,
+  Layers,
+  List as ListIcon,
+  Lock,
+  Plus,
+  Share2,
+  UserCheck,
+  Users,
+} from 'lucide-react';
+import {
+  BootstrapPayload,
+  EntityType,
+  NavSelection,
+} from '../types';
+import { canFullEdit, roleBadgeClass, roleLabel } from '../utils/permissions';
+import { Avatar } from './Avatar';
+
+interface SidebarProps {
+  data: BootstrapPayload;
+  selection: NavSelection;
+  onSelect: (sel: NavSelection) => void;
+  onSwitchUser: (userId: string) => void;
+  onOpenMembers: () => void;
+  onOpenCreateSpace: () => void;
+  onOpenCreateFolder: (spaceId: string) => void;
+  onOpenCreateList: (spaceId: string, folderId: string | null) => void;
+  onOpenShare: (entityType: EntityType, entityId: string, name: string) => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  data,
+  selection,
+  onSelect,
+  onSwitchUser,
+  onOpenMembers,
+  onOpenCreateSpace,
+  onOpenCreateFolder,
+  onOpenCreateList,
+  onOpenShare,
+}) => {
+  const [expandedSpaces, setExpandedSpaces] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    data.spaces.forEach((s) => {
+      init[s.id] = true;
+    });
+    return init;
+  });
+  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>(() => {
+    const init: Record<string, boolean> = {};
+    data.folders.forEach((f) => {
+      init[f.id] = true;
+    });
+    return init;
+  });
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+
+  const { currentUser, users, workspace, spaces, folders, lists, effectivePermissions } = data;
+  const canCreateSpace =
+    currentUser.workspaceRole === 'owner' ||
+    currentUser.workspaceRole === 'admin' ||
+    currentUser.workspaceRole === 'member';
+
+  const toggleSpace = (spaceId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpandedSpaces((prev) => ({ ...prev, [spaceId]: !(prev[spaceId] ?? true) }));
+  };
+
+  const toggleFolder = (folderId: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setExpandedFolders((prev) => ({ ...prev, [folderId]: !(prev[folderId] ?? true) }));
+  };
+
+  const sortedSpaces = [...spaces].sort((a, b) => a.order - b.order);
+
+  return (
+    <aside className="sidebar">
+      {/* Workspace Header */}
+      <div className="sidebar-workspace">
+        <div className="workspace-brand">
+          <div
+            className="workspace-logo"
+            style={{ backgroundColor: workspace.color || '#7B68EE' }}
+          >
+            {workspace.name.charAt(0).toUpperCase()}
+          </div>
+          <div className="workspace-info">
+            <div className="workspace-name">{workspace.name}</div>
+            <div className="workspace-sub">{users.length} members</div>
+          </div>
+        </div>
+        <button
+          className="icon-btn"
+          title="Invite & Manage Members"
+          onClick={onOpenMembers}
+        >
+          <Users size={16} />
+        </button>
+      </div>
+
+      {/* Current User & Role Switcher */}
+      <div className="user-switcher-wrap">
+        <button
+          className="user-switcher-btn"
+          onClick={() => setUserMenuOpen((o) => !o)}
+          title="Switch active user to test ClickUp permissions"
+        >
+          <Avatar user={currentUser} size="sm" />
+          <div className="user-switcher-meta">
+            <span className="user-switcher-name">{currentUser.name}</span>
+            <span className={`role-pill ${roleBadgeClass(currentUser.workspaceRole)}`}>
+              {roleLabel(currentUser.workspaceRole)}
+            </span>
+          </div>
+          <ChevronDown size={14} className="muted-icon" />
+        </button>
+
+        {userMenuOpen && (
+          <div className="user-switcher-dropdown">
+            <div className="dropdown-header">Switch User (Test Permissions)</div>
+            {users.map((u) => (
+              <button
+                key={u.id}
+                className={`dropdown-user-item ${u.id === currentUser.id ? 'active' : ''}`}
+                onClick={() => {
+                  onSwitchUser(u.id);
+                  setUserMenuOpen(false);
+                }}
+              >
+                <Avatar user={u} size="xs" />
+                <div className="dropdown-user-text">
+                  <span className="dropdown-user-name">{u.name}</span>
+                  <span className="dropdown-user-email">{u.email}</span>
+                </div>
+                <span className={`role-pill ${roleBadgeClass(u.workspaceRole)}`}>
+                  {roleLabel(u.workspaceRole)}
+                </span>
+              </button>
+            ))}
+            <div className="dropdown-divider" />
+            <button
+              className="dropdown-action-btn"
+              onClick={() => {
+                setUserMenuOpen(false);
+                onOpenMembers();
+              }}
+            >
+              <Users size={13} />
+              <span>Manage Members & Roles</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Quick Links */}
+      <div className="sidebar-section">
+        <button
+          className={`nav-item ${selection.type === 'everything' ? 'active' : ''}`}
+          onClick={() => onSelect({ type: 'everything' })}
+        >
+          <Layers size={15} />
+          <span>Everything</span>
+          <span className="nav-count">{data.tasks.length}</span>
+        </button>
+        <button
+          className={`nav-item ${selection.type === 'assigned' ? 'active' : ''}`}
+          onClick={() => onSelect({ type: 'assigned' })}
+        >
+          <UserCheck size={15} />
+          <span>Assigned to me</span>
+          <span className="nav-count">
+            {data.tasks.filter((t) => t.assigneeIds.includes(currentUser.id)).length}
+          </span>
+        </button>
+      </div>
+
+      {/* Spaces Hierarchy */}
+      <div className="sidebar-spaces-header">
+        <span>SPACES</span>
+        {canCreateSpace && (
+          <button
+            className="icon-btn-sm"
+            title="New Space"
+            onClick={onOpenCreateSpace}
+          >
+            <Plus size={14} />
+          </button>
+        )}
+      </div>
+
+      <div className="sidebar-tree">
+        {sortedSpaces.length === 0 && (
+          <div className="sidebar-empty">No accessible spaces</div>
+        )}
+
+        {sortedSpaces.map((space) => {
+          const isExpanded = expandedSpaces[space.id] ?? true;
+          const spaceAccess = effectivePermissions.spaces[space.id];
+          const spaceCanShare = canFullEdit(spaceAccess);
+          const spaceCanCreateChild =
+            spaceAccess === 'edit' || spaceAccess === 'full_edit';
+
+          const spaceFolders = folders
+            .filter((f) => f.spaceId === space.id)
+            .sort((a, b) => a.order - b.order);
+          const folderlessLists = lists
+            .filter((l) => l.spaceId === space.id && !l.folderId)
+            .sort((a, b) => a.order - b.order);
+
+          const isSpaceSelected =
+            selection.type === 'space' && selection.spaceId === space.id;
+
+          return (
+            <div key={space.id} className="tree-space">
+              <div
+                className={`tree-row tree-space-row ${isSpaceSelected ? 'active' : ''}`}
+                onClick={() => onSelect({ type: 'space', spaceId: space.id })}
+              >
+                <button
+                  className="tree-chevron"
+                  onClick={(e) => toggleSpace(space.id, e)}
+                  aria-label="Toggle space"
+                >
+                  {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                </button>
+                <span
+                  className="space-badge"
+                  style={{ backgroundColor: space.color || '#7B68EE' }}
+                >
+                  {space.name.charAt(0).toUpperCase()}
+                </span>
+                <span className="tree-label">{space.name}</span>
+                {space.isPrivate && (
+                  <Lock size={12} className="lock-icon" aria-label="Private Space" />
+                )}
+                <div className="tree-actions" onClick={(e) => e.stopPropagation()}>
+                  {spaceCanShare && (
+                    <button
+                      className="icon-btn-xs"
+                      title="Share Space"
+                      onClick={() => onOpenShare('space', space.id, space.name)}
+                    >
+                      <Share2 size={12} />
+                    </button>
+                  )}
+                  {spaceCanCreateChild && (
+                    <>
+                      <button
+                        className="icon-btn-xs"
+                        title="New Folder"
+                        onClick={() => onOpenCreateFolder(space.id)}
+                      >
+                        <FolderIcon size={12} />
+                      </button>
+                      <button
+                        className="icon-btn-xs"
+                        title="New List"
+                        onClick={() => onOpenCreateList(space.id, null)}
+                      >
+                        <Plus size={12} />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {isExpanded && (
+                <div className="tree-children">
+                  {/* Folders */}
+                  {spaceFolders.map((folder) => {
+                    const fExpanded = expandedFolders[folder.id] ?? true;
+                    const folderAccess = effectivePermissions.folders[folder.id];
+                    const folderCanShare = canFullEdit(folderAccess);
+                    const folderCanCreateList =
+                      folderAccess === 'edit' || folderAccess === 'full_edit';
+                    const folderLists = lists
+                      .filter((l) => l.folderId === folder.id)
+                      .sort((a, b) => a.order - b.order);
+
+                    const isFolderSelected =
+                      selection.type === 'folder' && selection.folderId === folder.id;
+
+                    return (
+                      <div key={folder.id} className="tree-folder">
+                        <div
+                          className={`tree-row tree-folder-row ${isFolderSelected ? 'active' : ''}`}
+                          onClick={() =>
+                            onSelect({
+                              type: 'folder',
+                              spaceId: space.id,
+                              folderId: folder.id,
+                            })
+                          }
+                        >
+                          <button
+                            className="tree-chevron"
+                            onClick={(e) => toggleFolder(folder.id, e)}
+                            aria-label="Toggle folder"
+                          >
+                            {fExpanded ? (
+                              <ChevronDown size={12} />
+                            ) : (
+                              <ChevronRight size={12} />
+                            )}
+                          </button>
+                          <FolderIcon size={14} className="muted-icon" />
+                          <span className="tree-label">{folder.name}</span>
+                          {folder.isPrivate && (
+                            <Lock size={11} className="lock-icon" />
+                          )}
+                          <div
+                            className="tree-actions"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {folderCanShare && (
+                              <button
+                                className="icon-btn-xs"
+                                title="Share Folder"
+                                onClick={() =>
+                                  onOpenShare('folder', folder.id, folder.name)
+                                }
+                              >
+                                <Share2 size={11} />
+                              </button>
+                            )}
+                            {folderCanCreateList && (
+                              <button
+                                className="icon-btn-xs"
+                                title="New List in Folder"
+                                onClick={() => onOpenCreateList(space.id, folder.id)}
+                              >
+                                <Plus size={12} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {fExpanded && (
+                          <div className="tree-folder-lists">
+                            {folderLists.map((list) => {
+                              const listAccess = effectivePermissions.lists[list.id];
+                              const listCanShare = canFullEdit(listAccess);
+                              const isListSelected =
+                                selection.type === 'list' && selection.listId === list.id;
+                              const taskCount = data.tasks.filter(
+                                (t) => t.listId === list.id
+                              ).length;
+
+                              return (
+                                <div
+                                  key={list.id}
+                                  className={`tree-row tree-list-row ${isListSelected ? 'active' : ''}`}
+                                  onClick={() =>
+                                    onSelect({
+                                      type: 'list',
+                                      spaceId: space.id,
+                                      folderId: folder.id,
+                                      listId: list.id,
+                                    })
+                                  }
+                                >
+                                  <ListIcon size={13} className="muted-icon" />
+                                  <span className="tree-label">{list.name}</span>
+                                  {list.isPrivate && (
+                                    <Lock size={11} className="lock-icon" />
+                                  )}
+                                  <span className="tree-count">{taskCount}</span>
+                                  {listCanShare && (
+                                    <div
+                                      className="tree-actions"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      <button
+                                        className="icon-btn-xs"
+                                        title="Share List"
+                                        onClick={() =>
+                                          onOpenShare('list', list.id, list.name)
+                                        }
+                                      >
+                                        <Share2 size={11} />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {/* Folderless Lists */}
+                  {folderlessLists.map((list) => {
+                    const listAccess = effectivePermissions.lists[list.id];
+                    const listCanShare = canFullEdit(listAccess);
+                    const isListSelected =
+                      selection.type === 'list' && selection.listId === list.id;
+                    const taskCount = data.tasks.filter(
+                      (t) => t.listId === list.id
+                    ).length;
+
+                    return (
+                      <div
+                        key={list.id}
+                        className={`tree-row tree-list-row tree-list-root ${isListSelected ? 'active' : ''}`}
+                        onClick={() =>
+                          onSelect({
+                            type: 'list',
+                            spaceId: space.id,
+                            folderId: null,
+                            listId: list.id,
+                          })
+                        }
+                      >
+                        <ListIcon size={13} className="muted-icon" />
+                        <span className="tree-label">{list.name}</span>
+                        {list.isPrivate && <Lock size={11} className="lock-icon" />}
+                        <span className="tree-count">{taskCount}</span>
+                        {listCanShare && (
+                          <div
+                            className="tree-actions"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              className="icon-btn-xs"
+                              title="Share List"
+                              onClick={() => onOpenShare('list', list.id, list.name)}
+                            >
+                              <Share2 size={11} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </aside>
+  );
+};
