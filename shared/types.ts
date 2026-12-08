@@ -135,6 +135,18 @@ export interface ActivityEntry {
   createdAt: string;
 }
 
+export interface TimeLog {
+  id: string;
+  taskId: string;
+  userId: string;
+  startTime: string;
+  endTime: string | null;
+  durationSeconds: number;
+  note: string;
+  isRunning: boolean;
+  createdAt: string;
+}
+
 export interface AppConfig {
   mode: 'local' | 'apps_script';
   appsScriptUrl: string;
@@ -154,6 +166,7 @@ export interface BootstrapPayload {
   comments: Comment[];
   permissions: PermissionEntry[];
   activities: ActivityEntry[];
+  timeLogs: TimeLog[];
   effectivePermissions: {
     spaces: Record<string, AccessLevel | null>;
     folders: Record<string, AccessLevel | null>;

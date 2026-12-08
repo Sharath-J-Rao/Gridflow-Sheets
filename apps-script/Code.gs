@@ -23,7 +23,8 @@ var SHEET_SCHEMAS = {
   Checklists: ['id', 'taskId', 'title', 'completed', 'order'],
   Comments: ['id', 'taskId', 'userId', 'content', 'createdAt'],
   Permissions: ['id', 'entityType', 'entityId', 'userId', 'accessLevel', 'grantedBy', 'createdAt'],
-  ActivityLog: ['id', 'taskId', 'userId', 'action', 'details', 'createdAt']
+  ActivityLog: ['id', 'taskId', 'userId', 'action', 'details', 'createdAt'],
+  TimeLogs: ['id', 'taskId', 'userId', 'startTime', 'endTime', 'durationSeconds', 'note', 'isRunning', 'createdAt']
 };
 
 var JSON_FIELDS = {
@@ -36,7 +37,8 @@ var BOOLEAN_FIELDS = {
   Folders: ['isPrivate'],
   Lists: ['isPrivate'],
   Subtasks: ['completed'],
-  Checklists: ['completed']
+  Checklists: ['completed'],
+  TimeLogs: ['isRunning']
 };
 
 var NUMBER_FIELDS = {
@@ -45,13 +47,15 @@ var NUMBER_FIELDS = {
   Lists: ['order'],
   Tasks: ['order', 'timeEstimateMinutes'],
   Subtasks: ['order'],
-  Checklists: ['order']
+  Checklists: ['order'],
+  TimeLogs: ['durationSeconds']
 };
 
 var NULLABLE_STRING_FIELDS = {
   Lists: ['folderId'],
   Tasks: ['folderId', 'dueDate', 'startDate'],
-  Subtasks: ['assigneeId', 'dueDate']
+  Subtasks: ['assigneeId', 'dueDate'],
+  TimeLogs: ['endTime']
 };
 
 var ACCESS_RANK = {
@@ -306,6 +310,15 @@ function dispatchPostAction_(state, currentUser, action, payload) {
       return handleUpsertPermission_(state, currentUser, payload);
     case 'deletePermission':
       return handleDeletePermission_(state, currentUser, payload);
+
+    case 'startTimer':
+      return handleStartTimer_(state, currentUser, payload);
+    case 'stopTimer':
+      return handleStopTimer_(state, currentUser, payload);
+    case 'logTime':
+      return handleLogTime_(state, currentUser, payload);
+    case 'deleteTimeLog':
+      return handleDeleteTimeLog_(state, currentUser, payload);
 
     default:
       throw createHttpError_('Unknown POST action: ' + action, 400);
@@ -943,7 +956,8 @@ function loadState_() {
     checklists: readTable_(ss, 'Checklists'),
     comments: readTable_(ss, 'Comments'),
     permissions: readTable_(ss, 'Permissions'),
-    activities: readTable_(ss, 'ActivityLog')
+    activities: readTable_(ss, 'ActivityLog'),
+    timeLogs: readTable_(ss, 'TimeLogs')
   };
 }
 
@@ -1352,6 +1366,9 @@ function buildBootstrapPayload_(state, currentUser) {
   var visibleActivities = state.activities.filter(function (a) {
     return Boolean(visibleTaskIds[a.taskId]);
   });
+  var visibleTimeLogs = state.timeLogs.filter(function (tl) {
+    return Boolean(visibleTaskIds[tl.taskId]);
+  });
 
   var visiblePermissions = state.permissions.filter(function (p) {
     if (currentUser.workspaceRole === 'owner' || currentUser.workspaceRole === 'admin') {
@@ -1381,6 +1398,7 @@ function buildBootstrapPayload_(state, currentUser) {
     comments: visibleComments,
     permissions: visiblePermissions,
     activities: visibleActivities,
+    timeLogs: visibleTimeLogs,
     effectivePermissions: {
       spaces: effectiveSpaces,
       folders: effectiveFolders,
@@ -1734,6 +1752,7 @@ function handleDeleteTask_(state, currentUser, payload) {
   deleteRowsWhere_('Checklists', function (c) { return c.taskId === task.id; });
   deleteRowsWhere_('Comments', function (cm) { return cm.taskId === task.id; });
   deleteRowsWhere_('ActivityLog', function (a) { return a.taskId === task.id; });
+  deleteRowsWhere_('TimeLogs', function (tl) { return tl.taskId === task.id; });
   deleteRowsWhere_('Permissions', function (p) { return p.entityType === 'task' && p.entityId === task.id; });
 
   return { deletedId: task.id };
@@ -1918,6 +1937,117 @@ function handleDeletePermission_(state, currentUser, payload) {
 
   deleteRowsWhere_('Permissions', function (p) { return p.id === perm.id; });
   return { deletedId: perm.id };
+}
+
+// ============================================================================
+// Per-User Time Tracking Handlers
+// ============================================================================
+
+function stopRunningTimersForUser_(state, userId, nowIso) {
+  var stopped = [];
+  var nowMs = new Date(nowIso).getTime();
+  for (var i = 0; i < state.timeLogs.length; i++) {
+    var tl = state.timeLogs[i];
+    if (tl.userId === userId && tl.isRunning) {
+      var startMs = new Date(tl.startTime).getTime();
+      var elapsed = Math.max(1, Math.round((nowMs - startMs) / 1000));
+      tl.isRunning = false;
+      tl.endTime = nowIso;
+      tl.durationSeconds = elapsed;
+      updateRowObj_('TimeLogs', tl.id, tl);
+      stopped.push(tl);
+    }
+  }
+  return stopped;
+}
+
+function handleStartTimer_(state, currentUser, payload) {
+  var task = findById_(state.tasks, payload.taskId);
+  if (!task) throw createHttpError_('Task not found', 404);
+  requireAccess_(state, currentUser, 'task', task.id, 'edit', 'tracking time');
+
+  var now = nowIso_();
+  stopRunningTimersForUser_(state, currentUser.id, now);
+
+  var entry = {
+    id: 'tl-' + Utilities.getUuid().slice(0, 8),
+    taskId: task.id,
+    userId: currentUser.id,
+    startTime: now,
+    endTime: null,
+    durationSeconds: 0,
+    note: String(payload.note || '').trim(),
+    isRunning: true,
+    createdAt: now
+  };
+  appendRowObj_('TimeLogs', entry);
+  return { timeLog: entry };
+}
+
+function handleStopTimer_(state, currentUser, payload) {
+  var now = nowIso_();
+  var nowMs = new Date(now).getTime();
+  var target = payload.id ? findById_(state.timeLogs, payload.id) : null;
+
+  if (target) {
+    if (target.userId !== currentUser.id) {
+      throw createHttpError_('Forbidden: You can only stop your own running timer', 403);
+    }
+    if (!target.isRunning) {
+      return { timeLog: target };
+    }
+    var startMs = new Date(target.startTime).getTime();
+    target.isRunning = false;
+    target.endTime = now;
+    target.durationSeconds = Math.max(1, Math.round((nowMs - startMs) / 1000));
+    updateRowObj_('TimeLogs', target.id, target);
+    logActivity_(target.taskId, currentUser.id, 'time_logged', 'Tracked ' + Math.round(target.durationSeconds / 60) + 'm');
+    return { timeLog: target };
+  }
+
+  var stopped = stopRunningTimersForUser_(state, currentUser.id, now);
+  return { stopped: stopped };
+}
+
+function handleLogTime_(state, currentUser, payload) {
+  var task = findById_(state.tasks, payload.taskId);
+  if (!task) throw createHttpError_('Task not found', 404);
+  requireAccess_(state, currentUser, 'task', task.id, 'edit', 'logging time');
+
+  var durationSeconds = Number(payload.durationSeconds || 0);
+  if (!durationSeconds || durationSeconds <= 0) {
+    throw createHttpError_('Duration must be greater than 0', 400);
+  }
+  var now = nowIso_();
+  var startIso = new Date(new Date(now).getTime() - durationSeconds * 1000).toISOString();
+  var entry = {
+    id: 'tl-' + Utilities.getUuid().slice(0, 8),
+    taskId: task.id,
+    userId: currentUser.id,
+    startTime: startIso,
+    endTime: now,
+    durationSeconds: Math.round(durationSeconds),
+    note: String(payload.note || '').trim(),
+    isRunning: false,
+    createdAt: now
+  };
+  appendRowObj_('TimeLogs', entry);
+  logActivity_(task.id, currentUser.id, 'time_logged', 'Logged ' + Math.round(durationSeconds / 60) + 'm');
+  return { timeLog: entry };
+}
+
+function handleDeleteTimeLog_(state, currentUser, payload) {
+  var entry = findById_(state.timeLogs, payload.id);
+  if (!entry) throw createHttpError_('Time log not found', 404);
+
+  var access = getEffectiveAccess_(state, currentUser, 'task', entry.taskId);
+  var canDelete = access === 'full_edit' || (hasAnyAccess_(access, 'edit') && entry.userId === currentUser.id);
+  if (!canDelete) {
+    throw createHttpError_('Forbidden: cannot delete this time log', 403);
+  }
+
+  deleteRowsWhere_('TimeLogs', function (tl) { return tl.id === entry.id; });
+  return { deletedId: entry.id };
 }
 
 // ============================================================================

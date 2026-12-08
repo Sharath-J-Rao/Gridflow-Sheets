@@ -4,11 +4,14 @@ import {
   CheckCircle2,
   CheckSquare,
   Circle,
+  Clock,
   GitBranch,
   MessageSquare,
+  Play,
   Plus,
   Send,
   Shield,
+  Square,
   Tag,
   Trash2,
   X,
@@ -33,6 +36,7 @@ import {
   canFullEdit,
   roleLabel,
 } from '../utils/permissions';
+import { formatClock, formatDurationShort, getElapsedSeconds } from '../utils/time';
 import { Avatar } from './Avatar';
 
 interface TaskDetailModalProps {
@@ -51,9 +55,13 @@ interface TaskDetailModalProps {
   onDeleteComment: (commentId: string) => Promise<void>;
   onUpsertPermission: (userId: string, accessLevel: AccessLevel) => Promise<void>;
   onDeletePermission: (permissionId: string) => Promise<void>;
+  onStartTimer: (taskId: string) => Promise<void>;
+  onStopTimer: (timeLogId: string) => Promise<void>;
+  onLogTime: (taskId: string, durationSeconds: number, note?: string) => Promise<void>;
+  onDeleteTimeLog: (timeLogId: string) => Promise<void>;
 }
 
-type DetailTab = 'subtasks' | 'checklists' | 'comments' | 'activity' | 'permissions';
+type DetailTab = 'subtasks' | 'checklists' | 'time' | 'comments' | 'activity' | 'permissions';
 
 export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   data,
@@ -71,6 +79,10 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   onDeleteComment,
   onUpsertPermission,
   onDeletePermission,
+  onStartTimer,
+  onStopTimer,
+  onLogTime,
+  onDeleteTimeLog,
 }) => {
   const access = data.effectivePermissions.tasks[task.id];
   const editable = canEdit(access);
@@ -122,6 +134,36 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const taskPerms = data.permissions.filter(
     (p) => p.entityType === 'task' && p.entityId === task.id
   );
+
+  const taskTimeLogs = (data.timeLogs || [])
+    .filter((tl) => tl.taskId === task.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const myRunningTimer = taskTimeLogs.find(
+    (tl) => tl.userId === data.currentUser.id && tl.isRunning
+  );
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [manualMinutes, setManualMinutes] = useState('15');
+  const [manualNote, setManualNote] = useState('');
+
+  useEffect(() => {
+    const hasRunning = taskTimeLogs.some((tl) => tl.isRunning);
+    if (!hasRunning) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [taskTimeLogs.length, myRunningTimer?.id]);
+
+  const totalTrackedSeconds = taskTimeLogs.reduce(
+    (acc, tl) => acc + getElapsedSeconds(tl, nowMs),
+    0
+  );
+
+  const perUserTotals = taskTimeLogs.reduce<Record<string, number>>((acc, tl) => {
+    acc[tl.userId] = (acc[tl.userId] || 0) + getElapsedSeconds(tl, nowMs);
+    return acc;
+  }, {});
 
   const toggleAssignee = (uid: string) => {
     if (!editable) return;
@@ -350,6 +392,16 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
             </button>
             <button
               type="button"
+              className={`drawer-tab ${activeTab === 'time' ? 'active' : ''}`}
+              onClick={() => setActiveTab('time')}
+            >
+              <Clock size={14} />
+              <span>
+                Time ({formatDurationShort(totalTrackedSeconds)})
+              </span>
+            </button>
+            <button
+              type="button"
               className={`drawer-tab ${activeTab === 'comments' ? 'active' : ''}`}
               onClick={() => setActiveTab('comments')}
             >
@@ -506,6 +558,134 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                     </button>
                   </form>
                 )}
+              </div>
+            )}
+
+            {activeTab === 'time' && (
+              <div className="time-tracker-panel">
+                <div className="time-tracker-hero">
+                  <div>
+                    <div className="time-hero-label">Total Tracked (All Users)</div>
+                    <div className="time-hero-value">
+                      {formatClock(totalTrackedSeconds)}
+                    </div>
+                  </div>
+                  {editable && (
+                    myRunningTimer ? (
+                      <button
+                        type="button"
+                        className="btn-danger-solid"
+                        onClick={() => onStopTimer(myRunningTimer.id)}
+                      >
+                        <Square size={13} />
+                        <span>
+                          Stop ({formatClock(getElapsedSeconds(myRunningTimer, nowMs))})
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => onStartTimer(task.id)}
+                      >
+                        <Play size={13} />
+                        <span>Start My Timer</span>
+                      </button>
+                    )
+                  )}
+                </div>
+
+                {Object.keys(perUserTotals).length > 0 && (
+                  <div className="time-user-breakdown">
+                    {Object.entries(perUserTotals).map(([uid, secs]) => {
+                      const u = data.users.find((usr) => usr.id === uid);
+                      return (
+                        <span key={uid} className="time-user-chip">
+                          {u && <Avatar user={u} size="xs" />}
+                          <span>{u?.name.split(' ')[0] || 'User'}:</span>
+                          <strong>{formatDurationShort(secs)}</strong>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {editable && (
+                  <form
+                    className="inline-create-form"
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const mins = Number(manualMinutes);
+                      if (!mins || mins <= 0) return;
+                      const note = manualNote.trim();
+                      setManualNote('');
+                      await onLogTime(task.id, Math.round(mins * 60), note);
+                    }}
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      max={1440}
+                      className="form-input time-min-input"
+                      value={manualMinutes}
+                      onChange={(e) => setManualMinutes(e.target.value)}
+                      title="Minutes"
+                    />
+                    <span className="muted-text">min</span>
+                    <input
+                      type="text"
+                      className="form-input"
+                      placeholder="What did you work on?"
+                      value={manualNote}
+                      onChange={(e) => setManualNote(e.target.value)}
+                    />
+                    <button type="submit" className="btn-secondary">
+                      <Plus size={14} />
+                      <span>Log</span>
+                    </button>
+                  </form>
+                )}
+
+                <div className="time-log-list">
+                  {taskTimeLogs.map((tl) => {
+                    const u = data.users.find((usr) => usr.id === tl.userId);
+                    const canDel =
+                      fullEditable || (editable && tl.userId === data.currentUser.id);
+                    return (
+                      <div key={tl.id} className="comment-card">
+                        <div className="comment-header">
+                          <div className="comment-author">
+                            {u && <Avatar user={u} size="xs" />}
+                            <strong>{u?.name || 'User'}</strong>
+                            {tl.isRunning ? (
+                              <span className="time-running-badge">Running</span>
+                            ) : (
+                              <span className="time-entry-dur">
+                                {formatDurationShort(tl.durationSeconds)}
+                              </span>
+                            )}
+                            <span className="muted-time">
+                              {formatRelativeTime(tl.createdAt)}
+                            </span>
+                          </div>
+                          {canDel && !tl.isRunning && (
+                            <button
+                              type="button"
+                              className="icon-btn-xs danger"
+                              onClick={() => onDeleteTimeLog(tl.id)}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                        {tl.note && <div className="comment-body">{tl.note}</div>}
+                      </div>
+                    );
+                  })}
+                  {taskTimeLogs.length === 0 && (
+                    <div className="muted-text">No time logged yet.</div>
+                  )}
+                </div>
               </div>
             )}
 

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Clock,
   Database,
   Kanban,
   List as ListIcon,
@@ -8,8 +9,10 @@ import {
   Search,
   Settings,
   Share2,
+  Square,
   Sun,
 } from 'lucide-react';
+import { formatClock, getElapsedSeconds } from '../utils/time';
 import {
   AccessLevel,
   BootstrapPayload,
@@ -41,6 +44,8 @@ interface HeaderProps {
   onOpenBackendSettings: () => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
+  onStopTimer: (timeLogId: string) => Promise<void>;
+  onOpenTask: (taskId: string) => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -58,7 +63,23 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenBackendSettings,
   theme,
   onToggleTheme,
+  onStopTimer,
+  onOpenTask,
 }) => {
+  const activeTimer = (data.timeLogs || []).find(
+    (tl) => tl.userId === data.currentUser.id && tl.isRunning
+  );
+  const activeTimerTask = activeTimer
+    ? data.tasks.find((t) => t.id === activeTimer.taskId)
+    : null;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!activeTimer) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeTimer?.id, activeTimer?.startTime]);
   const getBreadcrumb = (): {
     parts: string[];
     shareTarget: { type: EntityType; id: string; name: string } | null;
@@ -163,6 +184,34 @@ export const Header: React.FC<HeaderProps> = ({
               <span>Board</span>
             </button>
           </div>
+
+          {/* Active Per-User Running Timer Pill */}
+          {activeTimer && (
+            <div className="active-timer-pill" title="Your running timer">
+              <button
+                type="button"
+                className="active-timer-link"
+                onClick={() => onOpenTask(activeTimer.taskId)}
+              >
+                <span className="timer-dot" />
+                <Clock size={13} />
+                <span className="timer-clock">
+                  {formatClock(getElapsedSeconds(activeTimer, nowMs))}
+                </span>
+                <span className="timer-task-name">
+                  {activeTimerTask?.title || 'Task'}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="active-timer-stop"
+                onClick={() => onStopTimer(activeTimer.id)}
+                title="Stop timer"
+              >
+                <Square size={11} />
+              </button>
+            </div>
+          )}
 
           {/* Google Sheets / Apps Script Status Pill + Settings */}
           <button

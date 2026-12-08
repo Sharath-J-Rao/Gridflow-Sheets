@@ -11,6 +11,7 @@ import {
   Subtask,
   Task,
   TaskList,
+  TimeLog,
   User,
   WorkspaceRole,
 } from '../types';
@@ -367,5 +368,31 @@ export const api = {
 
   async deletePermission(userId: string, permissionId: string): Promise<void> {
     await callAction('deletePermission', userId, { id: permissionId });
+  },
+
+  // Time Tracking (per-user)
+  async startTimer(
+    userId: string,
+    payload: { taskId: string; note?: string }
+  ): Promise<{ timeLog: TimeLog }> {
+    return callAction('startTimer', userId, payload);
+  },
+
+  async stopTimer(
+    userId: string,
+    payload: { id?: string } = {}
+  ): Promise<{ timeLog?: TimeLog; stopped?: TimeLog[] }> {
+    return callAction('stopTimer', userId, payload);
+  },
+
+  async logTime(
+    userId: string,
+    payload: { taskId: string; durationSeconds: number; note?: string }
+  ): Promise<{ timeLog: TimeLog }> {
+    return callAction('logTime', userId, payload);
+  },
+
+  async deleteTimeLog(userId: string, timeLogId: string): Promise<void> {
+    await callAction('deleteTimeLog', userId, { id: timeLogId });
   },
 };

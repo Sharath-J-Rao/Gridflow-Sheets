@@ -323,6 +323,12 @@ export const App: React.FC = () => {
           onOpenBackendSettings={() => setBackendModalOpen(true)}
           theme={theme}
           onToggleTheme={toggleTheme}
+          onStopTimer={(timeLogId) =>
+            runMutation(async () => {
+              await api.stopTimer(data.currentUser.id, { id: timeLogId });
+            }, 'Timer stopped & logged')
+          }
+          onOpenTask={(taskId) => setSelectedTaskId(taskId)}
         />
 
         <main className="workspace-content">
@@ -455,6 +461,26 @@ export const App: React.FC = () => {
             runMutation(async () => {
               await api.deletePermission(data.currentUser.id, permissionId);
             }, 'Permission revoked')
+          }
+          onStartTimer={(taskId) =>
+            runMutation(async () => {
+              await api.startTimer(data.currentUser.id, { taskId });
+            }, 'Timer started')
+          }
+          onStopTimer={(timeLogId) =>
+            runMutation(async () => {
+              await api.stopTimer(data.currentUser.id, { id: timeLogId });
+            }, 'Timer stopped & logged')
+          }
+          onLogTime={(taskId, durationSeconds, note) =>
+            runMutation(async () => {
+              await api.logTime(data.currentUser.id, { taskId, durationSeconds, note });
+            }, 'Time logged')
+          }
+          onDeleteTimeLog={(timeLogId) =>
+            runMutation(async () => {
+              await api.deleteTimeLog(data.currentUser.id, timeLogId);
+            }, 'Time entry deleted')
           }
         />
       )}
