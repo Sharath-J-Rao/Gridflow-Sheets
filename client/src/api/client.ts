@@ -83,7 +83,11 @@ export function getDirectConnectionConfig(): DirectConnectionConfig {
 }
 
 export function saveDirectConnectionConfig(cfg: DirectConnectionConfig): void {
-  localStorage.setItem(DIRECT_CONFIG_KEY, JSON.stringify(cfg));
+  try {
+    localStorage.setItem(DIRECT_CONFIG_KEY, JSON.stringify(cfg));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 async function appsScriptGet<T>(

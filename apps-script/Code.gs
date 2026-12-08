@@ -127,15 +127,7 @@ function doPost(e) {
     }
 
     if (action === 'initSheet') {
-      var forceReset = Boolean(payload.forceReset);
-      initSheet(forceReset);
-      var initState = loadState_();
-      var initUser = resolveUser_(initState, userId);
-      return jsonResponse_({
-        ok: true,
-        seeded: true,
-        bootstrap: initUser ? buildBootstrapPayload_(initState, initUser) : null
-      });
+      return jsonResponse_(handleInitSheetAction_(userId, payload));
     }
 
     ensureSchema_();
@@ -194,15 +186,7 @@ function gasApi(action, userId, payload) {
       lock.waitLock(30000);
 
       if (action === 'initSheet') {
-        var forceReset = Boolean(payload && payload.forceReset);
-        initSheet(forceReset);
-        var initState = loadState_();
-        var initUser = resolveUser_(initState, userId);
-        return JSON.stringify({
-          ok: true,
-          seeded: true,
-          bootstrap: initUser ? buildBootstrapPayload_(initState, initUser) : null
-        });
+        return JSON.stringify(handleInitSheetAction_(userId, payload || {}));
       }
 
       ensureSchema_();
@@ -227,6 +211,30 @@ function gasApi(action, userId, payload) {
       status: (err && err.status) ? err.status : 500
     });
   }
+}
+
+function handleInitSheetAction_(userId, payload) {
+  var forceReset = Boolean(payload && payload.forceReset);
+  var ss = getSpreadsheet_();
+  var usersSheet = ss.getSheetByName('Users');
+  var hasExistingUsers = usersSheet && usersSheet.getLastRow() > 1;
+
+  if (forceReset && hasExistingUsers) {
+    var existingState = loadState_();
+    var actor = resolveUser_(existingState, userId);
+    if (!actor || actor.workspaceRole !== 'owner') {
+      throw createHttpError_('Forbidden: Only Owners can reset the Google Sheet', 403);
+    }
+  }
+
+  initSheet(forceReset);
+  var initState = loadState_();
+  var initUser = resolveUser_(initState, userId);
+  return {
+    ok: true,
+    seeded: true,
+    bootstrap: initUser ? buildBootstrapPayload_(initState, initUser) : null
+  };
 }
 
 function parsePostBody_(e) {
@@ -1016,10 +1024,19 @@ function objectToRow_(tableName, obj) {
     } else if (val === null || val === undefined) {
       row.push('');
     } else {
-      row.push(val);
+      row.push(sanitizeCellValue_(val));
     }
   }
   return row;
+}
+
+function sanitizeCellValue_(val) {
+  if (typeof val !== 'string' || val.length === 0) return val;
+  var ch = val.charAt(0);
+  if (ch === '=' || ch === '+' || ch === '-' || ch === '@' || ch === '\t' || ch === '\r') {
+    return "'" + val;
+  }
+  return val;
 }
 
 function writeTableRows_(sheet, tableName, items) {

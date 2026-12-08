@@ -40,9 +40,13 @@ function getInitialTheme(): 'light' | 'dark' {
 
 export const App: React.FC = () => {
   const [data, setData] = useState<BootstrapPayload | null>(null);
-  const [activeUserId, setActiveUserId] = useState<string>(
-    () => localStorage.getItem(USER_STORAGE_KEY) || ''
-  );
+  const [activeUserId, setActiveUserId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(USER_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
