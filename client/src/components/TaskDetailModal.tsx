@@ -1067,6 +1067,9 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                           const file = e.target.files?.[0];
                           e.target.value = '';
                           if (!file) return;
+                          // google.script.run has a ~4-5 MB payload ceiling (and base64
+                          // encoding adds ~33% overhead), so direct uploads are capped at
+                          // 4 MB. Upload larger files to Google Drive and attach via link.
                           if (file.size > 4 * 1024 * 1024) {
                             setAttError('File exceeds 4MB limit for Drive upload.');
                             return;

@@ -215,6 +215,7 @@ export interface BootstrapPayload {
   attachments: TaskAttachment[];
   dependencies: TaskDependency[];
   authenticatedEmail?: string;
+  syncVersion?: string;
   effectivePermissions: {
     spaces: Record<string, AccessLevel | null>;
     folders: Record<string, AccessLevel | null>;

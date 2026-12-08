@@ -20,6 +20,7 @@ import {
   User,
   WorkspaceRole,
 } from '../types';
+import { safeStorage } from '../utils/storage';
 
 const DIRECT_CONFIG_KEY = 'gridflow_direct_config_v1';
 
@@ -74,7 +75,7 @@ function gasRun<T>(
 
 export function getDirectConnectionConfig(): DirectConnectionConfig {
   try {
-    const raw = localStorage.getItem(DIRECT_CONFIG_KEY);
+    const raw = safeStorage.getItem(DIRECT_CONFIG_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as DirectConnectionConfig;
       return {
@@ -83,17 +84,13 @@ export function getDirectConnectionConfig(): DirectConnectionConfig {
       };
     }
   } catch {
-    // ignore storage errors
+    // ignore storage/JSON errors
   }
   return { transport: 'direct_apps_script', directAppsScriptUrl: '' };
 }
 
 export function saveDirectConnectionConfig(cfg: DirectConnectionConfig): void {
-  try {
-    localStorage.setItem(DIRECT_CONFIG_KEY, JSON.stringify(cfg));
-  } catch {
-    // ignore storage errors
-  }
+  safeStorage.setItem(DIRECT_CONFIG_KEY, JSON.stringify(cfg));
 }
 
 async function appsScriptGet<T>(
@@ -174,6 +171,13 @@ export const api = {
       return gasRun('health', '');
     }
     return appsScriptGet(getDirectUrlOrThrow(), 'health');
+  },
+
+  async getSyncVersion(): Promise<{ version: string }> {
+    if (isAppsScriptHost()) {
+      return gasRun<{ version: string }>('getSyncVersion', '');
+    }
+    return appsScriptGet<{ version: string }>(getDirectUrlOrThrow(), 'getSyncVersion');
   },
 
   async testConnection(appsScriptUrl: string): Promise<{ ok: boolean; message?: string; error?: string }> {

@@ -29,31 +29,29 @@ import { StatusManagerModal } from './components/StatusManagerModal';
 import { ColumnsModal } from './components/ColumnsModal';
 import { TimesheetModal } from './components/TimesheetModal';
 
+import { safeStorage } from './utils/storage';
+
 const USER_STORAGE_KEY = 'gridflow_active_user_id_v1';
 const THEME_STORAGE_KEY = 'gridflow_theme';
 
 function getInitialTheme(): 'light' | 'dark' {
   try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    const saved = safeStorage.getItem(THEME_STORAGE_KEY);
     if (saved === 'light' || saved === 'dark') return saved;
     if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
       return 'dark';
     }
   } catch {
-    // ignore storage/matchMedia errors
+    // ignore matchMedia errors
   }
   return 'light';
 }
 
 export const App: React.FC = () => {
   const [data, setData] = useState<BootstrapPayload | null>(null);
-  const [activeUserId, setActiveUserId] = useState<string>(() => {
-    try {
-      return localStorage.getItem(USER_STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const [activeUserId, setActiveUserId] = useState<string>(
+    () => safeStorage.getItem(USER_STORAGE_KEY) || ''
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -85,6 +83,7 @@ export const App: React.FC = () => {
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
   const pendingCreatesRef = useRef<Map<string, Promise<string>>>(new Map());
   const resolvedIdsRef = useRef<Map<string, string>>(new Map());
+  const lastSyncVersionRef = useRef<string | null>(null);
 
   const resolveEntityId = useCallback(async (id: string): Promise<string> => {
     const mapped = resolvedIdsRef.current.get(id);
@@ -98,11 +97,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // ignore storage errors
-    }
+    safeStorage.setItem(THEME_STORAGE_KEY, theme);
   }, [theme]);
 
   const toggleTheme = useCallback(() => {
@@ -130,25 +125,30 @@ export const App: React.FC = () => {
   }, []);
 
   const loadBootstrap = useCallback(
-    async (userIdOverride?: string) => {
+    async (userIdOverride?: string, silent: boolean = false) => {
       const uid = userIdOverride !== undefined ? userIdOverride : activeUserId;
       try {
-        setError(null);
+        if (!silent) setError(null);
         const payload = await api.getBootstrap(uid);
         setData(payload);
+        if (payload.syncVersion) {
+          lastSyncVersionRef.current = payload.syncVersion;
+        }
         if (payload.currentUser?.id) {
           setActiveUserId(payload.currentUser.id);
-          localStorage.setItem(USER_STORAGE_KEY, payload.currentUser.id);
+          safeStorage.setItem(USER_STORAGE_KEY, payload.currentUser.id);
         }
         await refreshBackendLabel();
       } catch (err) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : 'Unable to connect to backend. Is the server running on port 4000?'
-        );
+        if (!silent) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to connect to Google Apps Script backend.'
+          );
+        }
       } finally {
-        setLoading(false);
+        if (!silent) setLoading(false);
       }
     },
     [activeUserId, refreshBackendLabel]
@@ -156,6 +156,44 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     loadBootstrap();
+  }, [loadBootstrap]);
+
+  // Smart visibility-aware multi-user sync via CacheService version check
+  useEffect(() => {
+    if (!isAppsScriptHost()) return;
+    let cancelled = false;
+
+    const checkSync = async () => {
+      if (cancelled || document.visibilityState !== 'visible') return;
+      if (pendingCreatesRef.current.size > 0) return;
+      try {
+        const { version } = await api.getSyncVersion();
+        if (
+          !cancelled &&
+          version &&
+          lastSyncVersionRef.current &&
+          version !== lastSyncVersionRef.current &&
+          pendingCreatesRef.current.size === 0
+        ) {
+          await loadBootstrap(undefined, true);
+        }
+      } catch {
+        // Ignore transient background sync errors
+      }
+    };
+
+    const intervalId = window.setInterval(checkSync, 20000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkSync();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [loadBootstrap]);
 
   useEffect(() => {
@@ -204,7 +242,7 @@ export const App: React.FC = () => {
 
   const handleSwitchUser = async (userId: string) => {
     setActiveUserId(userId);
-    localStorage.setItem(USER_STORAGE_KEY, userId);
+    safeStorage.setItem(USER_STORAGE_KEY, userId);
     setSelectedTaskId(null);
     setSelection({ type: 'everything' });
     await loadBootstrap(userId);

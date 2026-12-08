@@ -41,6 +41,10 @@ To preview the seeded data immediately inside Google Sheets:
 4. Click **Deploy**.
 5. Copy the **Web app URL** (it looks like `https://script.google.com/macros/s/AKfycb.../exec`).
 
+> **Security & Domain SSO Note**:
+> - Because the Web App runs with **Execute as: Me (`USER_DEPLOYING`)**, keep the underlying Google Sheet **private** to Owners/Admins only. Do **not** grant regular Members or Guests direct Editor access to the Sheet, or they can bypass app-level `Private`, `View Only`, and `Guest` permissions.
+> - `Session.getActiveUser().getEmail()` automatically maps signed-in users on internal Google Workspace **`DOMAIN`** deployments; external `ANYONE_ANONYMOUS` deployments return an empty email.
+
 > **Note on re-deploying**: Whenever you edit `Code.gs`, click **Deploy → Manage deployments → Edit (pencil icon) → Version: New version → Deploy** so your live URL serves the latest code.
 
 ---

@@ -88,6 +88,32 @@ var DEFAULT_STATUSES = [
 // HTTP Entry Points
 // ============================================================================
 
+var SYNC_VERSION_KEY = 'gridflow_sync_version';
+
+function getSyncVersion_() {
+  try {
+    var cache = CacheService.getScriptCache();
+    var ver = cache.get(SYNC_VERSION_KEY);
+    if (!ver) {
+      ver = String(Date.now());
+      cache.put(SYNC_VERSION_KEY, ver, 21600);
+    }
+    return ver;
+  } catch (_) {
+    return '0';
+  }
+}
+
+function bumpSyncVersion_() {
+  try {
+    var next = String(Date.now()) + '-' + Math.floor(Math.random() * 10000);
+    CacheService.getScriptCache().put(SYNC_VERSION_KEY, next, 21600);
+    return next;
+  } catch (_) {
+    return String(Date.now());
+  }
+}
+
 function doGet(e) {
   try {
     var params = (e && e.parameter) ? e.parameter : {};
@@ -98,6 +124,16 @@ function doGet(e) {
         .setTitle('GridFlow — Lists & Boards Workspace')
         .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
         .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+    }
+
+    if (action === 'getSyncVersion') {
+      // Lightweight CacheService check: zero Google Sheet reads
+      return jsonResponse_({ version: getSyncVersion_() });
+    }
+
+    if (action === 'getSyncVersion') {
+      // Lightweight CacheService check: zero Google Sheet reads
+      return JSON.stringify({ version: getSyncVersion_() });
     }
 
     if (action === 'health') {
@@ -143,7 +179,9 @@ function doPost(e) {
     }
 
     if (action === 'initSheet') {
-      return jsonResponse_(handleInitSheetAction_(userId, payload));
+      var initRes = handleInitSheetAction_(userId, payload);
+      bumpSyncVersion_();
+      return jsonResponse_(initRes);
     }
 
     ensureSchema_();
@@ -154,6 +192,7 @@ function doPost(e) {
     }
 
     var result = dispatchPostAction_(state, currentUser, action, payload);
+    bumpSyncVersion_();
     return jsonResponse_(result);
   } catch (err) {
     return handleError_(err);
@@ -174,6 +213,11 @@ function gasApi(action, userId, payload) {
   try {
     if (!action) {
       return JSON.stringify({ error: 'Missing required "action" field', status: 400 });
+    }
+
+    if (action === 'getSyncVersion') {
+      // Lightweight CacheService check: zero Google Sheet reads
+      return JSON.stringify({ version: getSyncVersion_() });
     }
 
     if (action === 'health') {
@@ -202,7 +246,9 @@ function gasApi(action, userId, payload) {
       lock.waitLock(30000);
 
       if (action === 'initSheet') {
-        return JSON.stringify(handleInitSheetAction_(userId, payload || {}));
+        var gasInitRes = handleInitSheetAction_(userId, payload || {});
+        bumpSyncVersion_();
+        return JSON.stringify(gasInitRes);
       }
 
       var state = loadStateForAction_(action);
@@ -212,6 +258,7 @@ function gasApi(action, userId, payload) {
       }
 
       var result = dispatchPostAction_(state, currentUser, action, payload || {});
+      bumpSyncVersion_();
       return JSON.stringify(result);
     } finally {
       try {
@@ -1222,9 +1269,18 @@ function deleteRowsWhere_(tableName, predicateFn) {
 }
 
 // ============================================================================
-// Role-Based Permission Engine
+// Role-Based Permission Engine & Domain SSO
 // ============================================================================
 
+/**
+ * NOTE ON DOMAIN SSO & SHEET PRIVACY:
+ * 1. Session.getActiveUser().getEmail() returns the signed-in user's email reliably
+ *    for internal Google Workspace DOMAIN deployments ("access": "DOMAIN").
+ *    On external ANYONE_ANONYMOUS deployments, Google strips/returns an empty email.
+ * 2. Because this Web App runs as USER_DEPLOYING ("Execute as: Me"), regular
+ *    Members and Guests must NOT be granted direct Editor access to the underlying
+ *    Google Sheet—otherwise they can open raw Sheet tabs and bypass app permissions.
+ */
 function getAuthenticatedEmail_() {
   try {
     var email = Session.getActiveUser().getEmail();
@@ -1546,6 +1602,7 @@ function buildBootstrapPayload_(state, currentUser) {
     attachments: visibleAttachments,
     dependencies: visibleDependencies,
     authenticatedEmail: authEmail || undefined,
+    syncVersion: getSyncVersion_(),
     effectivePermissions: {
       spaces: effectiveSpaces,
       folders: effectiveFolders,
@@ -2374,6 +2431,13 @@ function handleAddAttachment_(state, currentUser, payload) {
   return { attachment: attachment };
 }
 
+/**
+ * NOTE ON <= 4 MB ATTACHMENT LIMIT:
+ * google.script.run has a ~4-5 MB payload ceiling (and base64 encoding adds ~33%
+ * overhead). Keep direct uploads <= 4 MB; for larger files, upload directly to
+ * Google Drive and attach via link, or use a separate USER_ACCESSING Drive
+ * resumable-upload script.
+ */
 function handleUploadAttachment_(state, currentUser, payload) {
   var task = findById_(state.tasks, payload.taskId);
   if (!task) throw createHttpError_('Task not found', 404);
