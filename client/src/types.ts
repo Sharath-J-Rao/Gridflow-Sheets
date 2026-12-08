@@ -19,6 +19,7 @@ export interface FilterState {
   assigneeId: string; // 'all' | 'unassigned' | userId
   groupBy: GroupBy;
   quickFilter?: QuickFilter;
+  statusFilter?: string; // 'all' | status name
 }
 
 export type DirectConnectionConfig = {

@@ -3209,3 +3209,69 @@ textarea {
 .mention-option:hover {
   background: var(--bg-subtle);
 }
+
+/* ============================================================================
+   Sidebar Live Clock, Smart Views, Statuses & Team Filters
+   ============================================================================ */
+
+.sidebar-clock-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 4px 12px 8px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sidebar-clock-card strong {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.nav-count-danger {
+  background: rgba(239, 68, 68, 0.18) !important;
+  color: #ef4444 !important;
+}
+
+.smart-icon-amber {
+  color: #f59e0b;
+}
+
+.smart-icon-red {
+  color: #ef4444;
+}
+
+.smart-icon-orange {
+  color: #f97316;
+}
+
+.sidebar-add-pill {
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.sidebar-add-pill:hover {
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.btn-link-xs {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}

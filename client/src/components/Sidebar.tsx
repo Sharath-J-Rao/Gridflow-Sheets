@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   ChevronDown,
   ChevronRight,
+  Flame,
   Folder as FolderIcon,
   Layers,
   List as ListIcon,
   Lock,
   Plus,
   Share2,
+  Sun,
   Trash2,
   UserCheck,
   Users,
@@ -15,14 +18,19 @@ import {
 import {
   BootstrapPayload,
   EntityType,
+  FilterState,
   NavSelection,
 } from '../types';
+import { isOverdue } from '../utils/constants';
+import { getAvailableStatuses } from '../utils/grouping';
 import { canFullEdit, roleBadgeClass, roleLabel } from '../utils/permissions';
 import { Avatar } from './Avatar';
 
 interface SidebarProps {
   data: BootstrapPayload;
   selection: NavSelection;
+  filters: FilterState;
+  onChangeFilters: (f: FilterState) => void;
   onSelect: (sel: NavSelection) => void;
   onSwitchUser: (userId: string) => void;
   onOpenMembers: () => void;
@@ -40,6 +48,8 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   data,
   selection,
+  filters,
+  onChangeFilters,
   onSelect,
   onSwitchUser,
   onOpenMembers,
@@ -68,6 +78,45 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return init;
   });
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const dateLabel = now.toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const timeLabel = now.toLocaleTimeString(undefined, {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const todayIso = now.toISOString().slice(0, 10);
+  const assignedToMeCount = data.tasks.filter((t) =>
+    t.assigneeIds.includes(data.currentUser.id)
+  ).length;
+  const dueTodayCount = data.tasks.filter(
+    (t) => t.dueDate && t.dueDate.slice(0, 10) === todayIso
+  ).length;
+  const overdueCount = data.tasks.filter((t) =>
+    isOverdue(t.dueDate, t.status)
+  ).length;
+  const urgentHighCount = data.tasks.filter(
+    (t) => t.priority === 'urgent' || t.priority === 'high'
+  ).length;
+
+  const activeSpaceId =
+    selection.type === 'space' ||
+    selection.type === 'folder' ||
+    selection.type === 'list'
+      ? selection.spaceId
+      : undefined;
+  const availableStatuses = getAvailableStatuses(data, activeSpaceId);
 
   const { currentUser, users, workspace, spaces, folders, lists, effectivePermissions } = data;
   const canCreateSpace =
@@ -201,26 +250,182 @@ export const Sidebar: React.FC<SidebarProps> = ({
         );
       })()}
 
-      {/* Quick Links */}
+      {/* Live Date & Clock Card */}
+      <div className="sidebar-clock-card">
+        <span>{dateLabel}</span>
+        <strong>{timeLabel}</strong>
+      </div>
+
+      {/* SMART VIEWS */}
+      <div className="sidebar-spaces-header">
+        <span>SMART VIEWS</span>
+      </div>
       <div className="sidebar-section">
         <button
-          className={`nav-item ${selection.type === 'everything' ? 'active' : ''}`}
-          onClick={() => onSelect({ type: 'everything' })}
+          className={`nav-item ${
+            selection.type === 'everything' &&
+            (!filters.quickFilter || filters.quickFilter === 'none') &&
+            (!filters.statusFilter || filters.statusFilter === 'all') &&
+            filters.assigneeId === 'all'
+              ? 'active'
+              : ''
+          }`}
+          onClick={() => {
+            onSelect({ type: 'everything' });
+            onChangeFilters({
+              ...filters,
+              quickFilter: 'none',
+              statusFilter: 'all',
+              assigneeId: 'all',
+            });
+          }}
         >
           <Layers size={15} />
-          <span>Everything</span>
+          <span>All Tasks</span>
           <span className="nav-count">{data.tasks.length}</span>
         </button>
         <button
-          className={`nav-item ${selection.type === 'assigned' ? 'active' : ''}`}
-          onClick={() => onSelect({ type: 'assigned' })}
+          className={`nav-item ${
+            selection.type === 'assigned' || filters.quickFilter === 'my_tasks'
+              ? 'active'
+              : ''
+          }`}
+          onClick={() => {
+            onSelect({ type: 'everything' });
+            onChangeFilters({
+              ...filters,
+              quickFilter: 'my_tasks',
+              statusFilter: 'all',
+            });
+          }}
         >
           <UserCheck size={15} />
-          <span>Assigned to me</span>
-          <span className="nav-count">
-            {data.tasks.filter((t) => t.assigneeIds.includes(currentUser.id)).length}
+          <span>Assigned to Me</span>
+          <span className="nav-count">{assignedToMeCount}</span>
+        </button>
+        <button
+          className={`nav-item ${filters.quickFilter === 'due_today' ? 'active' : ''}`}
+          onClick={() => {
+            onSelect({ type: 'everything' });
+            onChangeFilters({
+              ...filters,
+              quickFilter: filters.quickFilter === 'due_today' ? 'none' : 'due_today',
+            });
+          }}
+        >
+          <Sun size={15} className="smart-icon-amber" />
+          <span>Due Today</span>
+          <span className="nav-count">{dueTodayCount}</span>
+        </button>
+        <button
+          className={`nav-item ${filters.quickFilter === 'overdue' ? 'active' : ''}`}
+          onClick={() => {
+            onSelect({ type: 'everything' });
+            onChangeFilters({
+              ...filters,
+              quickFilter: filters.quickFilter === 'overdue' ? 'none' : 'overdue',
+            });
+          }}
+        >
+          <AlertCircle size={15} className="smart-icon-red" />
+          <span>Overdue</span>
+          <span className={`nav-count ${overdueCount > 0 ? 'nav-count-danger' : ''}`}>
+            {overdueCount}
           </span>
         </button>
+        <button
+          className={`nav-item ${filters.quickFilter === 'high_urgent' ? 'active' : ''}`}
+          onClick={() => {
+            onSelect({ type: 'everything' });
+            onChangeFilters({
+              ...filters,
+              quickFilter: filters.quickFilter === 'high_urgent' ? 'none' : 'high_urgent',
+            });
+          }}
+        >
+          <Flame size={15} className="smart-icon-orange" />
+          <span>Urgent & High</span>
+          <span className="nav-count">{urgentHighCount}</span>
+        </button>
+      </div>
+
+      {/* STATUSES */}
+      <div className="sidebar-spaces-header">
+        <span>STATUSES</span>
+        {filters.statusFilter && filters.statusFilter !== 'all' && (
+          <button
+            type="button"
+            className="btn-link-xs"
+            onClick={() => onChangeFilters({ ...filters, statusFilter: 'all' })}
+          >
+            Reset
+          </button>
+        )}
+      </div>
+      <div className="sidebar-section">
+        {availableStatuses.map((st) => {
+          const stCount = data.tasks.filter(
+            (t) => t.status.toUpperCase() === st.name.toUpperCase()
+          ).length;
+          const isActive =
+            (filters.statusFilter || 'all').toUpperCase() === st.name.toUpperCase();
+          return (
+            <button
+              key={st.id}
+              type="button"
+              className={`nav-item ${isActive ? 'active' : ''}`}
+              onClick={() =>
+                onChangeFilters({
+                  ...filters,
+                  statusFilter: isActive ? 'all' : st.name,
+                })
+              }
+            >
+              <span
+                className="status-dot"
+                style={{ backgroundColor: st.color }}
+              />
+              <span>{st.name}</span>
+              <span className="nav-count">{stCount}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TEAM */}
+      <div className="sidebar-spaces-header">
+        <span>TEAM</span>
+        <button
+          type="button"
+          className="sidebar-add-pill"
+          onClick={onOpenMembers}
+          title="Invite or manage team members"
+        >
+          + Add
+        </button>
+      </div>
+      <div className="sidebar-section">
+        {users.map((u) => {
+          const isActive = filters.assigneeId === u.id;
+          const uCount = data.tasks.filter((t) => t.assigneeIds.includes(u.id)).length;
+          return (
+            <button
+              key={u.id}
+              type="button"
+              className={`nav-item ${isActive ? 'active' : ''}`}
+              onClick={() =>
+                onChangeFilters({
+                  ...filters,
+                  assigneeId: isActive ? 'all' : u.id,
+                })
+              }
+            >
+              <Avatar user={u} size="xs" />
+              <span>{u.name}</span>
+              <span className="nav-count">{uCount}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Spaces Hierarchy */}

@@ -67,6 +67,7 @@ export const App: React.FC = () => {
     assigneeId: 'all',
     groupBy: 'status',
     quickFilter: 'none',
+    statusFilter: 'all',
   });
 
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -169,6 +170,11 @@ export const App: React.FC = () => {
 
     if (filters.priority !== 'all') {
       list = list.filter((t) => t.priority === filters.priority);
+    }
+
+    if (filters.statusFilter && filters.statusFilter !== 'all') {
+      const targetStatus = filters.statusFilter.toUpperCase();
+      list = list.filter((t) => t.status.toUpperCase() === targetStatus);
     }
 
     if (filters.assigneeId === 'unassigned') {
@@ -305,6 +311,8 @@ export const App: React.FC = () => {
       <Sidebar
         data={data}
         selection={selection}
+        filters={filters}
+        onChangeFilters={setFilters}
         onSelect={(sel) => {
           setSelection(sel);
           setMobileSidebarOpen(false);
