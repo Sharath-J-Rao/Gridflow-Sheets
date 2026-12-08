@@ -1013,7 +1013,8 @@ function loadStateForAction_(action) {
     action === 'createTask' || action === 'updateTask' || action === 'deleteTask' ||
     action === 'updateSpace' || action === 'deleteSpace' || action === 'deleteFolder' || action === 'deleteList' ||
     action === 'createSubtask' || action === 'createChecklist' || action === 'createComment' ||
-    action === 'startTimer' || action === 'logTime'
+    action === 'startTimer' || action === 'logTime' ||
+    action === 'upsertPermission' || action === 'deletePermission'
   ) {
     core.tasks = readTable_(ss, 'Tasks');
   }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessLevel,
   BootstrapPayload,
@@ -75,6 +75,18 @@ export const App: React.FC = () => {
   const [createModal, setCreateModal] = useState<CreateModalKind | null>(null);
   const [backendModeLabel, setBackendModeLabel] = useState('Google Sheets (Apps Script)');
   const [theme, setTheme] = useState<'light' | 'dark'>(getInitialTheme);
+  const pendingCreatesRef = useRef<Map<string, Promise<string>>>(new Map());
+  const resolvedIdsRef = useRef<Map<string, string>>(new Map());
+
+  const resolveEntityId = useCallback(async (id: string): Promise<string> => {
+    const mapped = resolvedIdsRef.current.get(id);
+    if (mapped) return mapped;
+    const pending = pendingCreatesRef.current.get(id);
+    if (pending) {
+      return await pending;
+    }
+    return id;
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -256,15 +268,12 @@ export const App: React.FC = () => {
     fn: () => Promise<unknown>,
     successMsg?: string
   ) => {
-    const snapshot = data;
-    if (snapshot) {
-      setData(applyPatch(snapshot));
-    }
+    setData((prev) => (prev ? applyPatch(prev) : prev));
     try {
       await fn();
       if (successMsg) showToast(successMsg);
     } catch (err) {
-      if (snapshot) setData(snapshot);
+      await loadBootstrap();
       showToast(err instanceof Error ? err.message : 'Action failed');
     }
   };
@@ -275,7 +284,7 @@ export const App: React.FC = () => {
     if (!data) return;
     const listObj = data.lists.find((l) => l.id === payload.listId);
     const spaceObj = listObj ? data.spaces.find((s) => s.id === listObj.spaceId) : undefined;
-    const tempId = 'temp-task-' + Date.now().toString(36);
+    const tempId = 'temp-task-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
     const now = new Date().toISOString();
     const tempTask: Task = {
       id: tempId,
@@ -298,24 +307,29 @@ export const App: React.FC = () => {
       updatedAt: now,
     };
 
-    const snapshot = data;
-    setData({
-      ...data,
-      tasks: [...data.tasks, tempTask],
-      effectivePermissions: {
-        ...data.effectivePermissions,
-        tasks: {
-          ...data.effectivePermissions.tasks,
-          [tempId]: data.effectivePermissions.lists[payload.listId] || 'edit',
-        },
-      },
-    });
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            tasks: [...prev.tasks, tempTask],
+            effectivePermissions: {
+              ...prev.effectivePermissions,
+              tasks: {
+                ...prev.effectivePermissions.tasks,
+                [tempId]: prev.effectivePermissions.lists[payload.listId] || 'edit',
+              },
+            },
+          }
+        : prev
+    );
 
-    try {
+    const createPromise = (async () => {
       const res = (await api.createTask(data.currentUser.id, payload)) as unknown as
         | { task?: Task }
         | Task;
       const realTask = (res as { task?: Task }).task || (res as Task);
+      resolvedIdsRef.current.set(tempId, realTask.id);
+      setSelectedTaskId((curr) => (curr === tempId ? realTask.id : curr));
       setData((curr) =>
         curr
           ? {
@@ -332,10 +346,18 @@ export const App: React.FC = () => {
             }
           : curr
       );
+      return realTask.id;
+    })();
+
+    pendingCreatesRef.current.set(tempId, createPromise);
+    try {
+      await createPromise;
       showToast('Task created');
     } catch (err) {
-      setData(snapshot);
+      await loadBootstrap();
       showToast(err instanceof Error ? err.message : 'Failed to create task');
+    } finally {
+      pendingCreatesRef.current.delete(tempId);
     }
   };
 
@@ -434,7 +456,10 @@ export const App: React.FC = () => {
                     : tl
                 ),
               }),
-              () => api.stopTimer(data.currentUser.id, { id: timeLogId }),
+              async () => {
+                const realId = await resolveEntityId(timeLogId);
+                await api.stopTimer(data.currentUser.id, { id: realId });
+              },
               'Timer stopped & logged'
             );
           }}
@@ -460,7 +485,10 @@ export const App: React.FC = () => {
                       t.id === taskId ? { ...t, ...patch } : t
                     ),
                   }),
-                  () => api.updateTask(data.currentUser.id, taskId, patch)
+                  async () => {
+                    const realId = await resolveEntityId(taskId);
+                    await api.updateTask(data.currentUser.id, realId, patch);
+                  }
                 )
               }
               onDeleteTask={(taskId) =>
@@ -469,7 +497,10 @@ export const App: React.FC = () => {
                     ...prev,
                     tasks: prev.tasks.filter((t) => t.id !== taskId),
                   }),
-                  () => api.deleteTask(data.currentUser.id, taskId),
+                  async () => {
+                    const realId = await resolveEntityId(taskId);
+                    await api.deleteTask(data.currentUser.id, realId);
+                  },
                   'Task deleted'
                 )
               }
@@ -482,7 +513,10 @@ export const App: React.FC = () => {
                       s.id === subtaskId ? { ...s, completed } : s
                     ),
                   }),
-                  () => api.updateSubtask(data.currentUser.id, subtaskId, { completed })
+                  async () => {
+                    const realId = await resolveEntityId(subtaskId);
+                    await api.updateSubtask(data.currentUser.id, realId, { completed });
+                  }
                 )
               }
               onOpenShareTask={(task) =>
@@ -509,7 +543,10 @@ export const App: React.FC = () => {
                       t.id === taskId ? { ...t, ...patch } : t
                     ),
                   }),
-                  () => api.updateTask(data.currentUser.id, taskId, patch)
+                  async () => {
+                    const realId = await resolveEntityId(taskId);
+                    await api.updateTask(data.currentUser.id, realId, patch);
+                  }
                 )
               }
               onQuickCreateTask={createTaskOptimistic}
@@ -532,7 +569,10 @@ export const App: React.FC = () => {
                   t.id === taskId ? { ...t, ...patch } : t
                 ),
               }),
-              () => api.updateTask(data.currentUser.id, taskId, patch)
+              async () => {
+                const realId = await resolveEntityId(taskId);
+                await api.updateTask(data.currentUser.id, realId, patch);
+              }
             )
           }
           onDeleteTask={(taskId) =>
@@ -541,12 +581,38 @@ export const App: React.FC = () => {
                 ...prev,
                 tasks: prev.tasks.filter((t) => t.id !== taskId),
               }),
-              () => api.deleteTask(data.currentUser.id, taskId),
+              async () => {
+                const realId = await resolveEntityId(taskId);
+                await api.deleteTask(data.currentUser.id, realId);
+              },
               'Task deleted'
             )
           }
           onCreateSubtask={(taskId, title) => {
             const tempId = 'temp-sub-' + Date.now().toString(36);
+            const p = (async () => {
+              const realTaskId = await resolveEntityId(taskId);
+              const res = (await api.createSubtask(data.currentUser.id, {
+                taskId: realTaskId,
+                title,
+              })) as unknown as { subtask?: typeof data.subtasks[number] };
+              if (res?.subtask) {
+                resolvedIdsRef.current.set(tempId, res.subtask.id);
+                setData((curr) =>
+                  curr
+                    ? {
+                        ...curr,
+                        subtasks: curr.subtasks.map((s) =>
+                          s.id === tempId ? res.subtask! : s
+                        ),
+                      }
+                    : curr
+                );
+                return res.subtask.id;
+              }
+              return tempId;
+            })();
+            pendingCreatesRef.current.set(tempId, p);
             return runOptimistic(
               (prev) => ({
                 ...prev,
@@ -567,21 +633,10 @@ export const App: React.FC = () => {
                 ],
               }),
               async () => {
-                const res = (await api.createSubtask(data.currentUser.id, {
-                  taskId,
-                  title,
-                })) as unknown as { subtask?: typeof data.subtasks[number] };
-                if (res?.subtask) {
-                  setData((curr) =>
-                    curr
-                      ? {
-                          ...curr,
-                          subtasks: curr.subtasks.map((s) =>
-                            s.id === tempId ? res.subtask! : s
-                          ),
-                        }
-                      : curr
-                  );
+                try {
+                  await p;
+                } finally {
+                  pendingCreatesRef.current.delete(tempId);
                 }
               }
             );
@@ -594,7 +649,10 @@ export const App: React.FC = () => {
                   s.id === subtaskId ? { ...s, completed } : s
                 ),
               }),
-              () => api.updateSubtask(data.currentUser.id, subtaskId, { completed })
+              async () => {
+                const realId = await resolveEntityId(subtaskId);
+                await api.updateSubtask(data.currentUser.id, realId, { completed });
+              }
             )
           }
           onDeleteSubtask={(subtaskId) =>
@@ -603,11 +661,37 @@ export const App: React.FC = () => {
                 ...prev,
                 subtasks: prev.subtasks.filter((s) => s.id !== subtaskId),
               }),
-              () => api.deleteSubtask(data.currentUser.id, subtaskId)
+              async () => {
+                const realId = await resolveEntityId(subtaskId);
+                await api.deleteSubtask(data.currentUser.id, realId);
+              }
             )
           }
           onCreateChecklist={(taskId, title) => {
             const tempId = 'temp-chk-' + Date.now().toString(36);
+            const p = (async () => {
+              const realTaskId = await resolveEntityId(taskId);
+              const res = (await api.createChecklist(data.currentUser.id, {
+                taskId: realTaskId,
+                title,
+              })) as unknown as { checklist?: typeof data.checklists[number] };
+              if (res?.checklist) {
+                resolvedIdsRef.current.set(tempId, res.checklist.id);
+                setData((curr) =>
+                  curr
+                    ? {
+                        ...curr,
+                        checklists: curr.checklists.map((c) =>
+                          c.id === tempId ? res.checklist! : c
+                        ),
+                      }
+                    : curr
+                );
+                return res.checklist.id;
+              }
+              return tempId;
+            })();
+            pendingCreatesRef.current.set(tempId, p);
             return runOptimistic(
               (prev) => ({
                 ...prev,
@@ -623,21 +707,10 @@ export const App: React.FC = () => {
                 ],
               }),
               async () => {
-                const res = (await api.createChecklist(data.currentUser.id, {
-                  taskId,
-                  title,
-                })) as unknown as { checklist?: typeof data.checklists[number] };
-                if (res?.checklist) {
-                  setData((curr) =>
-                    curr
-                      ? {
-                          ...curr,
-                          checklists: curr.checklists.map((c) =>
-                            c.id === tempId ? res.checklist! : c
-                          ),
-                        }
-                      : curr
-                  );
+                try {
+                  await p;
+                } finally {
+                  pendingCreatesRef.current.delete(tempId);
                 }
               }
             );
@@ -650,7 +723,10 @@ export const App: React.FC = () => {
                   c.id === checklistId ? { ...c, completed } : c
                 ),
               }),
-              () => api.updateChecklist(data.currentUser.id, checklistId, { completed })
+              async () => {
+                const realId = await resolveEntityId(checklistId);
+                await api.updateChecklist(data.currentUser.id, realId, { completed });
+              }
             )
           }
           onDeleteChecklist={(checklistId) =>
@@ -659,11 +735,37 @@ export const App: React.FC = () => {
                 ...prev,
                 checklists: prev.checklists.filter((c) => c.id !== checklistId),
               }),
-              () => api.deleteChecklist(data.currentUser.id, checklistId)
+              async () => {
+                const realId = await resolveEntityId(checklistId);
+                await api.deleteChecklist(data.currentUser.id, realId);
+              }
             )
           }
           onCreateComment={(taskId, content) => {
             const tempId = 'temp-cmt-' + Date.now().toString(36);
+            const p = (async () => {
+              const realTaskId = await resolveEntityId(taskId);
+              const res = (await api.createComment(data.currentUser.id, {
+                taskId: realTaskId,
+                content,
+              })) as unknown as { comment?: typeof data.comments[number] };
+              if (res?.comment) {
+                resolvedIdsRef.current.set(tempId, res.comment.id);
+                setData((curr) =>
+                  curr
+                    ? {
+                        ...curr,
+                        comments: curr.comments.map((c) =>
+                          c.id === tempId ? res.comment! : c
+                        ),
+                      }
+                    : curr
+                );
+                return res.comment.id;
+              }
+              return tempId;
+            })();
+            pendingCreatesRef.current.set(tempId, p);
             return runOptimistic(
               (prev) => ({
                 ...prev,
@@ -679,21 +781,10 @@ export const App: React.FC = () => {
                 ],
               }),
               async () => {
-                const res = (await api.createComment(data.currentUser.id, {
-                  taskId,
-                  content,
-                })) as unknown as { comment?: typeof data.comments[number] };
-                if (res?.comment) {
-                  setData((curr) =>
-                    curr
-                      ? {
-                          ...curr,
-                          comments: curr.comments.map((c) =>
-                            c.id === tempId ? res.comment! : c
-                          ),
-                        }
-                      : curr
-                  );
+                try {
+                  await p;
+                } finally {
+                  pendingCreatesRef.current.delete(tempId);
                 }
               }
             );
@@ -704,14 +795,18 @@ export const App: React.FC = () => {
                 ...prev,
                 comments: prev.comments.filter((c) => c.id !== commentId),
               }),
-              () => api.deleteComment(data.currentUser.id, commentId)
+              async () => {
+                const realId = await resolveEntityId(commentId);
+                await api.deleteComment(data.currentUser.id, realId);
+              }
             )
           }
           onUpsertPermission={(userId, accessLevel) =>
             runMutation(async () => {
+              const realTaskId = await resolveEntityId(selectedTask.id);
               await api.upsertPermission(data.currentUser.id, {
                 entityType: 'task',
-                entityId: selectedTask.id,
+                entityId: realTaskId,
                 userId,
                 accessLevel,
               });
@@ -725,6 +820,26 @@ export const App: React.FC = () => {
           onStartTimer={(taskId) => {
             const tempId = 'temp-tl-' + Date.now().toString(36);
             const now = new Date().toISOString();
+            const p = (async () => {
+              const realTaskId = await resolveEntityId(taskId);
+              const res = await api.startTimer(data.currentUser.id, { taskId: realTaskId });
+              if (res?.timeLog) {
+                resolvedIdsRef.current.set(tempId, res.timeLog.id);
+                setData((curr) =>
+                  curr
+                    ? {
+                        ...curr,
+                        timeLogs: (curr.timeLogs || []).map((tl) =>
+                          tl.id === tempId ? res.timeLog : tl
+                        ),
+                      }
+                    : curr
+                );
+                return res.timeLog.id;
+              }
+              return tempId;
+            })();
+            pendingCreatesRef.current.set(tempId, p);
             return runOptimistic(
               (prev) => ({
                 ...prev,
@@ -756,18 +871,10 @@ export const App: React.FC = () => {
                 ],
               }),
               async () => {
-                const res = await api.startTimer(data.currentUser.id, { taskId });
-                if (res?.timeLog) {
-                  setData((curr) =>
-                    curr
-                      ? {
-                          ...curr,
-                          timeLogs: (curr.timeLogs || []).map((tl) =>
-                            tl.id === tempId ? res.timeLog : tl
-                          ),
-                        }
-                      : curr
-                  );
+                try {
+                  await p;
+                } finally {
+                  pendingCreatesRef.current.delete(tempId);
                 }
               },
               'Timer started'
@@ -792,13 +899,40 @@ export const App: React.FC = () => {
                     : tl
                 ),
               }),
-              () => api.stopTimer(data.currentUser.id, { id: timeLogId }),
+              async () => {
+                const realId = await resolveEntityId(timeLogId);
+                await api.stopTimer(data.currentUser.id, { id: realId });
+              },
               'Timer stopped & logged'
             );
           }}
           onLogTime={(taskId, durationSeconds, note) => {
             const tempId = 'temp-tl-' + Date.now().toString(36);
             const now = new Date().toISOString();
+            const p = (async () => {
+              const realTaskId = await resolveEntityId(taskId);
+              const res = await api.logTime(data.currentUser.id, {
+                taskId: realTaskId,
+                durationSeconds,
+                note,
+              });
+              if (res?.timeLog) {
+                resolvedIdsRef.current.set(tempId, res.timeLog.id);
+                setData((curr) =>
+                  curr
+                    ? {
+                        ...curr,
+                        timeLogs: (curr.timeLogs || []).map((tl) =>
+                          tl.id === tempId ? res.timeLog : tl
+                        ),
+                      }
+                    : curr
+                );
+                return res.timeLog.id;
+              }
+              return tempId;
+            })();
+            pendingCreatesRef.current.set(tempId, p);
             return runOptimistic(
               (prev) => ({
                 ...prev,
@@ -818,22 +952,10 @@ export const App: React.FC = () => {
                 ],
               }),
               async () => {
-                const res = await api.logTime(data.currentUser.id, {
-                  taskId,
-                  durationSeconds,
-                  note,
-                });
-                if (res?.timeLog) {
-                  setData((curr) =>
-                    curr
-                      ? {
-                          ...curr,
-                          timeLogs: (curr.timeLogs || []).map((tl) =>
-                            tl.id === tempId ? res.timeLog : tl
-                          ),
-                        }
-                      : curr
-                  );
+                try {
+                  await p;
+                } finally {
+                  pendingCreatesRef.current.delete(tempId);
                 }
               },
               'Time logged'
@@ -845,7 +967,10 @@ export const App: React.FC = () => {
                 ...prev,
                 timeLogs: (prev.timeLogs || []).filter((tl) => tl.id !== timeLogId),
               }),
-              () => api.deleteTimeLog(data.currentUser.id, timeLogId),
+              async () => {
+                const realId = await resolveEntityId(timeLogId);
+                await api.deleteTimeLog(data.currentUser.id, realId);
+              },
               'Time entry deleted'
             )
           }
