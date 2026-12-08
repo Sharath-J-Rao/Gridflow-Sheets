@@ -23,7 +23,52 @@ export const ColumnsModal: React.FC<ColumnsModalProps> = ({
   const [newName, setNewName] = useState('');
   const [newType, setNewType] = useState<CustomColumnType>('text');
   const [newOptions, setNewOptions] = useState('');
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
+  const [csvHeaderText, setCsvHeaderText] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const handleImportCsvHeaders = () => {
+    const rawNames = csvHeaderText
+      .split(',')
+      .map((s) => s.trim().replace(/^"|"$/g, ''))
+      .filter(Boolean);
+    if (rawNames.length === 0) return;
+
+    setColumns((prev) => {
+      const existing = new Set(prev.map((c) => c.name.toLowerCase()));
+      const additions: ColumnDef[] = [];
+      let idx = 0;
+      for (const raw of rawNames) {
+        const lower = raw.toLowerCase();
+        // Skip duplicates and built-ins already represented
+        if (
+          existing.has(lower) ||
+          lower === 'assignees' ||
+          lower === 'due date' ||
+          lower === 'status'
+        ) {
+          continue;
+        }
+        existing.add(lower);
+        const inferredType: CustomColumnType = lower.includes('date')
+          ? 'date'
+          : lower.includes('url') || lower.includes('link') || lower === 'documents'
+          ? 'url'
+          : 'text';
+        additions.push({
+          id: 'col-' + Date.now().toString(36) + '-' + idx++,
+          name: raw,
+          kind: 'custom',
+          customType: inferredType,
+          visible: true,
+          order: prev.length + additions.length,
+        });
+      }
+      return [...prev, ...additions];
+    });
+    setCsvHeaderText('');
+    setCsvImportOpen(false);
+  };
 
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
@@ -206,6 +251,38 @@ export const ColumnsModal: React.FC<ColumnsModalProps> = ({
                 <span>Add</span>
               </button>
             </form>
+          )}
+
+          {canManage && (
+            <div style={{ marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn-link-sm"
+                onClick={() => setCsvImportOpen((v) => !v)}
+              >
+                {csvImportOpen ? 'Hide CSV Header Import' : '+ Import multiple columns from CSV header'}
+              </button>
+              {csvImportOpen && (
+                <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <textarea
+                    className="form-input"
+                    rows={3}
+                    placeholder="Paste comma-separated column names (e.g. ID, Category, Region, Due Date...)"
+                    value={csvHeaderText}
+                    onChange={(e) => setCsvHeaderText(e.target.value)}
+                  />
+                  <div>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={handleImportCsvHeaders}
+                    >
+                      Import Columns
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
 
           <div className="modal-footer-actions">

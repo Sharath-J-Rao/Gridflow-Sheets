@@ -615,7 +615,8 @@ textarea {
   background: var(--bg-surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: visible;
 }
 
 .list-group-header {
@@ -626,6 +627,8 @@ textarea {
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border);
   cursor: pointer;
+  position: sticky;
+  left: 0;
 }
 
 .status-pill {
@@ -669,11 +672,19 @@ textarea {
 .list-table-head,
 .list-row,
 .list-subtask-row {
-  display: grid;
-  grid-template-columns: minmax(260px, 1fr) 110px 110px 110px 130px 64px;
+  display: flex;
   align-items: center;
+  min-width: max-content;
+  width: 100%;
   padding: 0 14px;
-  gap: 8px;
+  gap: 10px;
+}
+
+.list-table-head .col-name,
+.list-row .col-name,
+.list-subtask-row .col-name {
+  min-width: 280px;
+  flex: 1 0 280px;
 }
 
 .list-table-head {
