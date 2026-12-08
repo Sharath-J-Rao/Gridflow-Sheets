@@ -1,12 +1,12 @@
-# TaskFlow HQ — Google Apps Script Backend Setup
+# GridFlow — Google Apps Script Backend Setup
 
-Turn any Google Sheet into the live database & permission-enforced backend for **TaskFlow HQ** in under 3 minutes.
+Turn any Google Sheet into the live database & permission-enforced backend for **GridFlow** in under 3 minutes.
 
 ---
 
 ## Step 1: Create a Google Sheet
 1. Go to [sheets.new](https://sheets.new) (or create a new Spreadsheet in Google Drive).
-2. Name it **`TaskFlow HQ Database`**.
+2. Name it **`GridFlow Database`**.
 
 ---
 
@@ -35,7 +35,7 @@ To preview the seeded data immediately inside Google Sheets:
 1. Click **Deploy → New deployment** (top-right).
 2. Click the gear icon next to **Select type** and choose **Web app**.
 3. Configure the deployment:
-   - **Description**: `TaskFlow HQ Backend v1`
+   - **Description**: `GridFlow Backend v1`
    - **Execute as**: **Me** (`your-email@gmail.com`)
    - **Who has access**: **Anyone**
 4. Click **Deploy**.
@@ -45,8 +45,8 @@ To preview the seeded data immediately inside Google Sheets:
 
 ---
 
-## Step 5: Connect TaskFlow HQ
-1. Open the **TaskFlow HQ** web app.
+## Step 5: Connect GridFlow
+1. Open the **GridFlow** web app.
 2. Click the **Settings / Google Sheets** pill in the top header.
 3. Switch mode to **Google Apps Script**, paste your **Web app URL**, and click **Test Connection**.
 4. Save to start reading and writing directly to your Google Sheet!
@@ -57,7 +57,7 @@ To preview the seeded data immediately inside Google Sheets:
 
 ### `GET` Endpoints
 - `?action=health` — Returns `{ ok: true, mode: "apps_script", spreadsheetName, spreadsheetId, timestamp }`.
-- `?action=bootstrap&userId=user-owner` — Returns `BootstrapPayload` filtered by the user's ClickUp workspace role & item permissions, plus `effectivePermissions`.
+- `?action=bootstrap&userId=user-owner` — Returns `BootstrapPayload` filtered by the user's workspace role & item permissions, plus `effectivePermissions`.
 
 ### `POST` Endpoints
 Send `Content-Type: text/plain` (recommended to avoid CORS preflight) or `application/json` with body:

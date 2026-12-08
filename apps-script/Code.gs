@@ -3,7 +3,7 @@
  *
  * Turns a Google Spreadsheet into a multi-user REST-like backend with:
  *  - Auto-provisioned & seeded Sheet tabs
- *  - ClickUp-style Workspace Roles (owner, admin, member, guest)
+ *  - Role-based Workspace Roles (owner, admin, member, guest)
  *  - Item-level Access Control (full_edit, edit, comment, view_only) with inheritance
  *  - LockService concurrency protection on all write operations
  */
@@ -375,7 +375,7 @@ function seedDatabase_(ss) {
     {
       id: 'user-owner',
       name: 'Alice Chen',
-      email: 'alice@taskflow.io',
+      email: 'alice@gridflow.io',
       avatarColor: '#7B68EE',
       initials: 'AC',
       workspaceRole: 'owner',
@@ -384,7 +384,7 @@ function seedDatabase_(ss) {
     {
       id: 'user-admin',
       name: 'Bob Martinez',
-      email: 'bob@taskflow.io',
+      email: 'bob@gridflow.io',
       avatarColor: '#3B82F6',
       initials: 'BM',
       workspaceRole: 'admin',
@@ -393,7 +393,7 @@ function seedDatabase_(ss) {
     {
       id: 'user-member',
       name: 'Charlie Kim',
-      email: 'charlie@taskflow.io',
+      email: 'charlie@gridflow.io',
       avatarColor: '#10B981',
       initials: 'CK',
       workspaceRole: 'member',
@@ -564,7 +564,7 @@ function seedDatabase_(ss) {
       listId: 'list-api',
       spaceId: 'space-eng',
       folderId: 'folder-core',
-      title: 'Implement ClickUp-style permission inheritance',
+      title: 'Implement role-based permission inheritance',
       description: 'Resolve effective access across Space -> Folder -> List -> Task with explicit overrides.',
       status: 'COMPLETE',
       priority: 'urgent',
@@ -1079,7 +1079,7 @@ function deleteRowsWhere_(tableName, predicateFn) {
 }
 
 // ============================================================================
-// ClickUp-Style Permission Engine
+// Role-Based Permission Engine
 // ============================================================================
 
 function resolveUser_(state, userId) {
@@ -1121,7 +1121,7 @@ function hasAnyAccess_(actual, required) {
 }
 
 /**
- * Computes effective ClickUp access level for a user on an entity.
+ * Computes effective role-based access level for a user on an entity.
  * Returns 'full_edit' | 'edit' | 'comment' | 'view_only' | null.
  */
 function getEffectiveAccess_(state, user, entityType, entityId) {

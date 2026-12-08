@@ -22,8 +22,8 @@ import { MembersModal } from './components/MembersModal';
 import { BackendSettingsModal } from './components/BackendSettingsModal';
 import { CreateEntityModal, CreateModalKind } from './components/CreateEntityModal';
 
-const USER_STORAGE_KEY = 'taskflow_active_user_id_v1';
-const THEME_STORAGE_KEY = 'clickup_theme';
+const USER_STORAGE_KEY = 'gridflow_active_user_id_v1';
+const THEME_STORAGE_KEY = 'gridflow_theme';
 
 function getInitialTheme(): 'light' | 'dark' {
   try {

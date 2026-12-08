@@ -15,7 +15,7 @@ import {
   WorkspaceRole,
 } from '../types';
 
-const DIRECT_CONFIG_KEY = 'taskflow_direct_config_v1';
+const DIRECT_CONFIG_KEY = 'gridflow_direct_config_v1';
 
 interface GasRunner {
   withSuccessHandler: (cb: (res: unknown) => void) => {
