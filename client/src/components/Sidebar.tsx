@@ -24,7 +24,36 @@ import {
 import { isOverdue } from '../utils/constants';
 import { getAvailableStatuses } from '../utils/grouping';
 import { canFullEdit, roleBadgeClass, roleLabel } from '../utils/permissions';
+import { safeStorage } from '../utils/storage';
 import { Avatar } from './Avatar';
+
+const SIDEBAR_SECTIONS_KEY = 'gridflow_sidebar_sections_v1';
+
+interface SidebarSectionsState {
+  smartViews: boolean;
+  spaces: boolean;
+  statuses: boolean;
+  groups: boolean;
+  team: boolean;
+}
+
+const DEFAULT_SECTIONS: SidebarSectionsState = {
+  smartViews: true,
+  spaces: true,
+  statuses: false,
+  groups: false,
+  team: false,
+};
+
+function loadSidebarSections(): SidebarSectionsState {
+  try {
+    const raw = safeStorage.getItem(SIDEBAR_SECTIONS_KEY);
+    if (raw) return { ...DEFAULT_SECTIONS, ...JSON.parse(raw) };
+  } catch {
+    // ignore
+  }
+  return DEFAULT_SECTIONS;
+}
 
 interface SidebarProps {
   data: BootstrapPayload;
@@ -80,6 +109,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return init;
   });
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [sectionsOpen, setSectionsOpen] = useState<SidebarSectionsState>(loadSidebarSections);
+
+  const toggleSection = (key: keyof SidebarSectionsState) => {
+    setSectionsOpen((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      safeStorage.setItem(SIDEBAR_SECTIONS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -260,9 +298,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       {/* SMART VIEWS */}
       <div className="sidebar-spaces-header">
-        <span>SMART VIEWS</span>
+        <button
+          type="button"
+          className="sidebar-section-toggle"
+          onClick={() => toggleSection('smartViews')}
+        >
+          {sectionsOpen.smartViews ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          <span>SMART VIEWS</span>
+        </button>
       </div>
-      <div className="sidebar-section">
+      {sectionsOpen.smartViews && <div className="sidebar-section">
         <button
           className={`nav-item ${
             selection.type === 'everything' &&
@@ -349,11 +394,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span>Urgent & High</span>
           <span className="nav-count">{urgentHighCount}</span>
         </button>
-      </div>
+      </div>}
 
       {/* STATUSES */}
       <div className="sidebar-spaces-header">
-        <span>STATUSES</span>
+        <button
+          type="button"
+          className="sidebar-section-toggle"
+          onClick={() => toggleSection('statuses')}
+        >
+          {sectionsOpen.statuses ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          <span>STATUSES</span>
+        </button>
         {filters.statusFilter && filters.statusFilter !== 'all' && (
           <button
             type="button"
@@ -364,6 +416,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </button>
         )}
       </div>
+      {sectionsOpen.statuses && (
       <div className="sidebar-section">
         {availableStatuses.map((st) => {
           const stCount = data.tasks.filter(
@@ -393,10 +446,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
       </div>
+      )}
 
       {/* USER GROUPS / TEAMS */}
       <div className="sidebar-spaces-header">
-        <span>USER GROUPS</span>
+        <button
+          type="button"
+          className="sidebar-section-toggle"
+          onClick={() => toggleSection('groups')}
+        >
+          {sectionsOpen.groups ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          <span>USER GROUPS</span>
+        </button>
         <button
           type="button"
           className="sidebar-add-pill"
@@ -406,6 +467,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           + Group
         </button>
       </div>
+      {sectionsOpen.groups && (
       <div className="sidebar-section">
         {(data.teams || []).length === 0 ? (
           <div className="muted-text" style={{ padding: '4px 10px', fontSize: 11.5 }}>
@@ -441,10 +503,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           })
         )}
       </div>
+      )}
 
       {/* TEAM */}
       <div className="sidebar-spaces-header">
-        <span>TEAM</span>
+        <button
+          type="button"
+          className="sidebar-section-toggle"
+          onClick={() => toggleSection('team')}
+        >
+          {sectionsOpen.team ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          <span>TEAM</span>
+        </button>
         <button
           type="button"
           className="sidebar-add-pill"
@@ -454,6 +524,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           + Add
         </button>
       </div>
+      {sectionsOpen.team && (
       <div className="sidebar-section">
         {users.map((u) => {
           const isActive = filters.assigneeId === u.id;
@@ -477,10 +548,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
           );
         })}
       </div>
+      )}
 
       {/* Spaces Hierarchy */}
       <div className="sidebar-spaces-header">
-        <span>SPACES</span>
+        <button
+          type="button"
+          className="sidebar-section-toggle"
+          onClick={() => toggleSection('spaces')}
+        >
+          {sectionsOpen.spaces ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+          <span>SPACES</span>
+        </button>
         {canCreateSpace && (
           <button
             className="icon-btn-sm"
@@ -492,7 +571,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      <div className="sidebar-tree">
+      {sectionsOpen.spaces && <div className="sidebar-tree">
         {sortedSpaces.length === 0 && (
           <div className="sidebar-empty">No accessible spaces</div>
         )}
@@ -807,7 +886,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </div>
           );
         })}
-      </div>
+      </div>}
     </aside>
     </>
   );

@@ -95,6 +95,8 @@ textarea {
   display: flex;
   flex-direction: column;
   height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
   user-select: none;
 }
 
@@ -3287,9 +3289,28 @@ textarea {
   padding: 0;
 }
 
-/* ============================================================================
-   User Groups / Teams UI
-   ============================================================================ */
+.sidebar-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+
+.sidebar-section-toggle:hover {
+  color: var(--text);
+}
+
+.sidebar-tree {
+  flex: 1 0 auto;
+  min-height: 140px;
+}
 
 .team-create-box {
   display: flex;
