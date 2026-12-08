@@ -422,10 +422,24 @@ export function useWorkspace() {
 
     updateTask: (taskId: string, patch: Partial<Task>) =>
       runOptimistic(
-        (prev) => ({
-          ...prev,
-          tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, ...patch } : t)),
-        }),
+        (prev) => {
+          const targetList = patch.listId
+            ? prev.lists.find((l) => l.id === patch.listId)
+            : undefined;
+          const enrichedPatch: Partial<Task> = targetList
+            ? {
+                ...patch,
+                spaceId: targetList.spaceId,
+                folderId: targetList.folderId ?? null,
+              }
+            : patch;
+          return {
+            ...prev,
+            tasks: prev.tasks.map((t) =>
+              t.id === taskId ? { ...t, ...enrichedPatch } : t
+            ),
+          };
+        },
         async () => {
           const realId = await resolveEntityId(taskId);
           await api.updateTask(uid, realId, patch);

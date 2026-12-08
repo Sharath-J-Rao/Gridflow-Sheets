@@ -346,6 +346,15 @@ function handleUpdateTask_(state, currentUser, payload) {
 
   var oldStatus = task.status;
 
+  if (payload.listId !== undefined && payload.listId !== task.listId) {
+    var targetList = findById_(state.lists, payload.listId);
+    if (!targetList) throw createHttpError_('Target list not found', 404);
+    requireAccess_(state, currentUser, 'list', targetList.id, 'edit', 'moving task to list');
+    task.listId = targetList.id;
+    task.spaceId = targetList.spaceId;
+    task.folderId = targetList.folderId || null;
+    logActivity_(task.id, currentUser.id, 'moved_list', 'Moved task to list ' + targetList.name);
+  }
   if (payload.title !== undefined) task.title = String(payload.title).trim();
   if (payload.description !== undefined) task.description = String(payload.description);
   if (payload.status !== undefined) task.status = String(payload.status);
@@ -414,11 +423,24 @@ function handleBatchUpdateTasks_(state, currentUser, payload) {
     targetTasks.push(task);
   }
 
+  var targetMoveList = null;
+  if (patch.listId !== undefined) {
+    targetMoveList = findById_(state.lists, patch.listId);
+    if (!targetMoveList) throw createHttpError_('Target list not found', 404);
+    requireAccess_(state, currentUser, 'list', targetMoveList.id, 'edit', 'moving tasks to list');
+  }
+
   var now = nowIso_();
   var updatedTasks = [];
   for (var j = 0; j < targetTasks.length; j++) {
     var t = targetTasks[j];
     var oldStatus = t.status;
+    if (targetMoveList && t.listId !== targetMoveList.id) {
+      t.listId = targetMoveList.id;
+      t.spaceId = targetMoveList.spaceId;
+      t.folderId = targetMoveList.folderId || null;
+      logActivity_(t.id, currentUser.id, 'moved_list', 'Moved task to list ' + targetMoveList.name);
+    }
     if (patch.status !== undefined) t.status = String(patch.status);
     if (patch.priority !== undefined) t.priority = patch.priority;
     if (patch.assigneeIds !== undefined) t.assigneeIds = Array.isArray(patch.assigneeIds) ? patch.assigneeIds : [];

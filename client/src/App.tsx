@@ -11,6 +11,7 @@ import {
 import { canEdit } from './utils/permissions';
 import { isOverdue, PRIORITY_CONFIG, PRIORITY_ORDER } from './utils/constants';
 import { getAvailableStatuses } from './utils/grouping';
+import { exportTasksToCsv } from './utils/exportCsv';
 import { safeStorage } from './utils/storage';
 import { useWorkspace } from './hooks/useWorkspace';
 import { Sidebar } from './components/Sidebar';
@@ -383,6 +384,7 @@ export const App: React.FC = () => {
           saveStatus={saveStatus}
           isRefreshing={isRefreshing}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          onExportCsv={() => exportTasksToCsv(filteredTasks, data)}
         />
 
         <main className="workspace-content">
@@ -643,6 +645,40 @@ export const App: React.FC = () => {
                 {u.name}
               </option>
             ))}
+          </select>
+
+          <select
+            className="filter-select"
+            value=""
+            aria-label="Bulk move to list"
+            onChange={(e) => {
+              const targetListId = e.target.value;
+              if (!targetListId) return;
+              const targetList = data.lists.find((l) => l.id === targetListId);
+              const ids = [...selectedTaskIds];
+              actions.batchUpdateTasks(
+                ids,
+                {
+                  listId: targetListId,
+                  spaceId: targetList?.spaceId,
+                  folderId: targetList?.folderId ?? null,
+                },
+                `Moved ${ids.length} tasks to ${targetList?.name || 'list'}`
+              );
+            }}
+          >
+            <option value="">Move to list...</option>
+            {data.lists
+              .filter((l) => canEdit(data.effectivePermissions.lists[l.id]))
+              .map((l) => {
+                const sp = data.spaces.find((s) => s.id === l.spaceId);
+                return (
+                  <option key={l.id} value={l.id}>
+                    {sp ? `${sp.name} / ` : ''}
+                    {l.name}
+                  </option>
+                );
+              })}
           </select>
 
           <button

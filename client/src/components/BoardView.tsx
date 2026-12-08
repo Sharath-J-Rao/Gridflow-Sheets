@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import {
   AlertOctagon,
   Calendar,
+  Clock,
   GitBranch,
   MessageSquare,
   Plus,
+  SlidersHorizontal,
 } from 'lucide-react';
 import {
   BootstrapPayload,
@@ -15,8 +17,44 @@ import {
 import { formatShortDate, isOverdue } from '../utils/constants';
 import { groupTasks } from '../utils/grouping';
 import { canEdit } from '../utils/permissions';
+import { safeStorage } from '../utils/storage';
+import { formatDurationShort, getElapsedSeconds } from '../utils/time';
 import { AvatarStack } from './Avatar';
 import { PriorityFlag } from './PriorityFlag';
+
+const CARD_FIELDS_KEY = 'gridflow_board_card_fields_v1';
+
+interface BoardCardFields {
+  breadcrumb: boolean;
+  tags: boolean;
+  priority: boolean;
+  dueDate: boolean;
+  subtasks: boolean;
+  comments: boolean;
+  assignees: boolean;
+  timeTracked: boolean;
+}
+
+const DEFAULT_CARD_FIELDS: BoardCardFields = {
+  breadcrumb: true,
+  tags: true,
+  priority: true,
+  dueDate: true,
+  subtasks: true,
+  comments: true,
+  assignees: true,
+  timeTracked: true,
+};
+
+function loadCardFields(): BoardCardFields {
+  try {
+    const raw = safeStorage.getItem(CARD_FIELDS_KEY);
+    if (raw) return { ...DEFAULT_CARD_FIELDS, ...JSON.parse(raw) };
+  } catch {
+    // ignore
+  }
+  return DEFAULT_CARD_FIELDS;
+}
 
 interface BoardViewProps {
   data: BootstrapPayload;
@@ -50,6 +88,16 @@ export const BoardView: React.FC<BoardViewProps> = ({
   const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
   const [addingColKey, setAddingColKey] = useState<string | null>(null);
   const [quickTitle, setQuickTitle] = useState('');
+  const [cardFieldsOpen, setCardFieldsOpen] = useState(false);
+  const [cardFields, setCardFields] = useState<BoardCardFields>(loadCardFields);
+
+  const toggleCardField = (key: keyof BoardCardFields) => {
+    setCardFields((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      safeStorage.setItem(CARD_FIELDS_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
 
   const columns = groupTasks(tasks, groupBy, data, activeSpaceId);
   const canCreateInDefaultList =
@@ -137,6 +185,45 @@ export const BoardView: React.FC<BoardViewProps> = ({
 
   return (
     <div className="board-view">
+      <div className="board-toolbar">
+        <div className="board-card-fields-wrap">
+          <button
+            type="button"
+            className="btn-ghost-sm"
+            onClick={() => setCardFieldsOpen((v) => !v)}
+            title="Customize visible fields on board cards"
+          >
+            <SlidersHorizontal size={13} />
+            <span>Card Fields</span>
+          </button>
+          {cardFieldsOpen && (
+            <div className="board-fields-popover" onClick={(e) => e.stopPropagation()}>
+              {(
+                [
+                  ['breadcrumb', 'List Name'],
+                  ['tags', 'Tags'],
+                  ['priority', 'Priority'],
+                  ['dueDate', 'Due Date'],
+                  ['subtasks', 'Subtasks'],
+                  ['comments', 'Comments'],
+                  ['timeTracked', 'Time Tracked'],
+                  ['assignees', 'Assignees'],
+                ] as [keyof BoardCardFields, string][]
+              ).map(([key, label]) => (
+                <label key={key} className="inline-popover-item">
+                  <input
+                    type="checkbox"
+                    checked={cardFields[key]}
+                    onChange={() => toggleCardField(key)}
+                  />
+                  <span>{label}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
       <div className="board-columns">
         {columns.map((col) => {
           const isDragOver = dragOverKey === col.key;
@@ -182,6 +269,9 @@ export const BoardView: React.FC<BoardViewProps> = ({
                   );
                   const overdue = isOverdue(task.dueDate, task.status);
                   const blocked = isTaskBlocked(task.id);
+                  const trackedSec = (data.timeLogs || [])
+                    .filter((tl) => tl.taskId === task.id)
+                    .reduce((acc, tl) => acc + getElapsedSeconds(tl), 0);
 
                   return (
                     <div
@@ -213,13 +303,13 @@ export const BoardView: React.FC<BoardViewProps> = ({
                       }}
                       onClick={() => onSelectTask(task.id)}
                     >
-                      {listObj && (
+                      {cardFields.breadcrumb && listObj && (
                         <div className="board-card-breadcrumb">{listObj.name}</div>
                       )}
 
                       <div className="board-card-title">{task.title}</div>
 
-                      {(task.tags.length > 0 || blocked) && (
+                      {((cardFields.tags && task.tags.length > 0) || blocked) && (
                         <div className="board-card-tags">
                           {blocked && (
                             <span className="blocked-badge" title="Waiting on incomplete dependency">
@@ -227,19 +317,20 @@ export const BoardView: React.FC<BoardViewProps> = ({
                               Blocked
                             </span>
                           )}
-                          {task.tags.map((tag) => (
-                            <span key={tag} className="tag-pill">
-                              {tag}
-                            </span>
-                          ))}
+                          {cardFields.tags &&
+                            task.tags.map((tag) => (
+                              <span key={tag} className="tag-pill">
+                                {tag}
+                              </span>
+                            ))}
                         </div>
                       )}
 
                       <div className="board-card-footer">
                         <div className="board-card-meta">
-                          <PriorityFlag priority={task.priority} />
+                          {cardFields.priority && <PriorityFlag priority={task.priority} />}
 
-                          {task.dueDate && (
+                          {cardFields.dueDate && task.dueDate && (
                             <span
                               className={`due-text ${overdue ? 'overdue' : ''}`}
                             >
@@ -248,22 +339,29 @@ export const BoardView: React.FC<BoardViewProps> = ({
                             </span>
                           )}
 
-                          {subtasks.length > 0 && (
+                          {cardFields.subtasks && subtasks.length > 0 && (
                             <span className="meta-chip" title="Subtasks">
                               <GitBranch size={11} />
                               {doneSubtasks}/{subtasks.length}
                             </span>
                           )}
 
-                          {commentCount > 0 && (
+                          {cardFields.comments && commentCount > 0 && (
                             <span className="meta-chip" title="Comments">
                               <MessageSquare size={11} />
                               {commentCount}
                             </span>
                           )}
+
+                          {cardFields.timeTracked && trackedSec > 0 && (
+                            <span className="meta-chip" title="Time tracked">
+                              <Clock size={11} />
+                              {formatDurationShort(trackedSec)}
+                            </span>
+                          )}
                         </div>
 
-                        <AvatarStack users={assignees} max={2} />
+                        {cardFields.assignees && <AvatarStack users={assignees} max={2} />}
                       </div>
                     </div>
                   );

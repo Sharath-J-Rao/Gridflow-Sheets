@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Bell,
   Check,
   Clock,
   Columns,
   Command,
   Database,
+  Download,
   Kanban,
   List as ListIcon,
   Loader2,
@@ -20,6 +22,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { SaveStatus } from '../hooks/useWorkspace';
+import { safeStorage } from '../utils/storage';
 import { formatClock, getElapsedSeconds } from '../utils/time';
 import {
   AccessLevel,
@@ -62,6 +65,7 @@ interface HeaderProps {
   saveStatus: SaveStatus;
   isRefreshing: boolean;
   onOpenCommandPalette: () => void;
+  onExportCsv: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -88,7 +92,72 @@ export const Header: React.FC<HeaderProps> = ({
   saveStatus,
   isRefreshing,
   onOpenCommandPalette,
+  onExportCsv,
 }) => {
+  const notifKey = `gridflow_notif_seen_${data.currentUser.id}`;
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifSeenAt, setNotifSeenAt] = useState<string>(
+    () => safeStorage.getItem(notifKey) || ''
+  );
+
+  useEffect(() => {
+    setNotifSeenAt(safeStorage.getItem(notifKey) || '');
+  }, [notifKey]);
+
+  const notifications = React.useMemo(() => {
+    const me = data.currentUser;
+    const mentionNeedle = `@${me.name.toLowerCase()}`;
+    const firstWordNeedle = `@${me.name.split(' ')[0].toLowerCase()}`;
+    const items: {
+      id: string;
+      taskId: string;
+      title: string;
+      subtitle: string;
+      time: string;
+    }[] = [];
+
+    for (const c of data.comments) {
+      if (c.userId === me.id) continue;
+      const lower = c.content.toLowerCase();
+      if (lower.includes(mentionNeedle) || lower.includes(firstWordNeedle)) {
+        const task = data.tasks.find((t) => t.id === c.taskId);
+        const author = data.users.find((u) => u.id === c.userId);
+        if (task) {
+          items.push({
+            id: `m-${c.id}`,
+            taskId: task.id,
+            title: `${author?.name || 'Someone'} mentioned you in "${task.title}"`,
+            subtitle: c.content.slice(0, 80),
+            time: c.createdAt,
+          });
+        }
+      }
+    }
+
+    for (const t of data.tasks) {
+      if (t.assigneeIds.includes(me.id) && t.creatorId !== me.id) {
+        items.push({
+          id: `a-${t.id}`,
+          taskId: t.id,
+          title: `Assigned to you: ${t.title}`,
+          subtitle: t.status,
+          time: t.updatedAt || t.createdAt,
+        });
+      }
+    }
+
+    return items.sort((a, b) => b.time.localeCompare(a.time)).slice(0, 20);
+  }, [data]);
+
+  const unreadCount = notifications.filter(
+    (n) => !notifSeenAt || n.time > notifSeenAt
+  ).length;
+
+  const markAllRead = () => {
+    const now = new Date().toISOString();
+    safeStorage.setItem(notifKey, now);
+    setNotifSeenAt(now);
+  };
   const activeTimer = (data.timeLogs || []).find(
     (tl) => tl.userId === data.currentUser.id && tl.isRunning
   );
@@ -238,6 +307,55 @@ export const Header: React.FC<HeaderProps> = ({
             <Command size={13} />
             <span>Ctrl+K</span>
           </button>
+
+          {/* Mentions & Assignments Bell */}
+          <div className="notif-wrap">
+            <button
+              type="button"
+              className="btn-ghost-sm notif-btn"
+              onClick={() => setNotifOpen((v) => !v)}
+              title="Mentions & Assignments"
+              aria-label="Notifications"
+            >
+              <Bell size={14} />
+              {unreadCount > 0 && <span className="notif-badge">{unreadCount}</span>}
+            </button>
+            {notifOpen && (
+              <div className="notif-popover" onClick={(e) => e.stopPropagation()}>
+                <div className="notif-header">
+                  <span>Mentions & Assigned</span>
+                  {unreadCount > 0 && (
+                    <button type="button" className="btn-link-sm" onClick={markAllRead}>
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+                <div className="notif-list">
+                  {notifications.length === 0 ? (
+                    <div className="notif-empty">No mentions or assignments yet.</div>
+                  ) : (
+                    notifications.map((n) => {
+                      const isUnread = !notifSeenAt || n.time > notifSeenAt;
+                      return (
+                        <button
+                          key={n.id}
+                          type="button"
+                          className={`notif-item ${isUnread ? 'unread' : ''}`}
+                          onClick={() => {
+                            setNotifOpen(false);
+                            onOpenTask(n.taskId);
+                          }}
+                        >
+                          <div className="notif-item-title">{n.title}</div>
+                          <div className="notif-item-sub">{n.subtitle}</div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* View Tabs: ONLY List and Board */}
           <div className="view-tabs" role="tablist" aria-label="Views">
@@ -410,6 +528,16 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Columns size={13} />
             <span>Columns</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn-ghost-sm"
+            onClick={onExportCsv}
+            title="Export filtered tasks to CSV"
+          >
+            <Download size={13} />
+            <span>Export CSV</span>
           </button>
 
           <div className="quick-filter-chips" role="group" aria-label="Quick filters">

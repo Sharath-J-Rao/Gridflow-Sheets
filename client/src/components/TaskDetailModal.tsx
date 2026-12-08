@@ -44,6 +44,7 @@ import {
   roleLabel,
 } from '../utils/permissions';
 import { formatClock, formatDurationShort, getElapsedSeconds } from '../utils/time';
+import { SimpleMarkdown } from '../utils/markdown';
 import { Avatar } from './Avatar';
 
 interface TaskDetailModalProps {
@@ -165,6 +166,8 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   const [depTaskId, setDepTaskId] = useState(otherTasks[0]?.id || '');
   const [depType, setDepType] = useState<DependencyType>('waiting_on');
 
+  const [descPreview, setDescPreview] = useState(Boolean(task.description));
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const descTimerRef = useRef<number | null>(null);
   const customFieldTimersRef = useRef<Record<string, number>>({});
   const [customDrafts, setCustomDrafts] = useState<Record<string, string>>({});
@@ -172,6 +175,8 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
   useEffect(() => {
     setTitle(task.title);
     setDescription(task.description || '');
+    setDescPreview(Boolean(task.description));
+    setMentionQuery(null);
     setCustomDrafts({});
     if (descTimerRef.current) {
       window.clearTimeout(descTimerRef.current);
@@ -350,6 +355,41 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
 
           {/* Metadata Grid */}
           <div className="drawer-meta-grid">
+            <div className="meta-field">
+              <label>List</label>
+              <select
+                className="form-input"
+                disabled={!editable}
+                value={task.listId}
+                onChange={(e) => {
+                  const targetList = data.lists.find((l) => l.id === e.target.value);
+                  if (targetList) {
+                    onUpdateTask(task.id, {
+                      listId: targetList.id,
+                      spaceId: targetList.spaceId,
+                      folderId: targetList.folderId ?? null,
+                    });
+                  }
+                }}
+              >
+                {data.lists
+                  .filter(
+                    (l) =>
+                      l.id === task.listId ||
+                      canEdit(data.effectivePermissions.lists[l.id])
+                  )
+                  .map((l) => {
+                    const sp = data.spaces.find((s) => s.id === l.spaceId);
+                    return (
+                      <option key={l.id} value={l.id}>
+                        {sp ? `${sp.name} / ` : ''}
+                        {l.name}
+                      </option>
+                    );
+                  })}
+              </select>
+            </div>
+
             <div className="meta-field">
               <label>Status</label>
               <select
@@ -697,41 +737,69 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
 
           {/* Description */}
           <div className="drawer-section">
-            <div className="section-label">Description</div>
-            <textarea
-              className="drawer-desc-input"
-              rows={4}
-              disabled={!editable}
-              placeholder={
-                editable
-                  ? 'Add a detailed description...'
-                  : 'Read-only description'
-              }
-              value={description}
-              onChange={(e) => {
-                const nextDesc = e.target.value;
-                setDescription(nextDesc);
-                if (!editable) return;
-                if (descTimerRef.current) {
-                  window.clearTimeout(descTimerRef.current);
-                }
-                descTimerRef.current = window.setTimeout(() => {
-                  descTimerRef.current = null;
-                  if (nextDesc !== task.description) {
-                    onUpdateTask(task.id, { description: nextDesc });
+            <div className="section-header-row">
+              <div className="section-label">Description</div>
+              {editable && (
+                <button
+                  type="button"
+                  className="btn-link-sm"
+                  onClick={() => setDescPreview((v) => !v)}
+                >
+                  {descPreview ? 'Edit Markdown' : 'Preview'}
+                </button>
+              )}
+            </div>
+            {descPreview || !editable ? (
+              <div
+                className={`drawer-desc-preview ${editable ? 'clickable' : ''}`}
+                onClick={() => {
+                  if (editable) setDescPreview(false);
+                }}
+                title={editable ? 'Click to edit description' : undefined}
+              >
+                {description.trim() ? (
+                  <SimpleMarkdown content={description} />
+                ) : (
+                  <span className="muted-text">
+                    {editable ? 'Click to add a description (supports Markdown)...' : 'No description'}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <textarea
+                className="drawer-desc-input"
+                rows={4}
+                autoFocus
+                placeholder="Write description (supports **bold**, *italic*, `code`, - lists, [links](url))..."
+                value={description}
+                onChange={(e) => {
+                  const nextDesc = e.target.value;
+                  setDescription(nextDesc);
+                  if (!editable) return;
+                  if (descTimerRef.current) {
+                    window.clearTimeout(descTimerRef.current);
                   }
-                }, 400);
-              }}
-              onBlur={() => {
-                if (descTimerRef.current) {
-                  window.clearTimeout(descTimerRef.current);
-                  descTimerRef.current = null;
-                }
-                if (editable && description !== task.description) {
-                  onUpdateTask(task.id, { description });
-                }
-              }}
-            />
+                  descTimerRef.current = window.setTimeout(() => {
+                    descTimerRef.current = null;
+                    if (nextDesc !== task.description) {
+                      onUpdateTask(task.id, { description: nextDesc });
+                    }
+                  }, 400);
+                }}
+                onBlur={() => {
+                  if (descTimerRef.current) {
+                    window.clearTimeout(descTimerRef.current);
+                    descTimerRef.current = null;
+                  }
+                  if (editable && description !== task.description) {
+                    onUpdateTask(task.id, { description });
+                  }
+                  if (description.trim()) {
+                    setDescPreview(true);
+                  }
+                }}
+              />
+            )}
           </div>
 
           {/* Tabs */}
@@ -1331,28 +1399,63 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                 </div>
 
                 {commentable ? (
-                  <form
-                    className="inline-create-form"
-                    onSubmit={async (e) => {
-                      e.preventDefault();
-                      if (!newComment.trim()) return;
-                      const text = newComment.trim();
-                      setNewComment('');
-                      await onCreateComment(task.id, text);
-                    }}
-                  >
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="Write a comment..."
-                      value={newComment}
-                      onChange={(e) => setNewComment(e.target.value)}
-                    />
-                    <button type="submit" className="btn-primary">
-                      <Send size={13} />
-                      <span>Post</span>
-                    </button>
-                  </form>
+                  <div className="comment-compose-wrap">
+                    {mentionQuery !== null && (
+                      <div className="mention-autocomplete">
+                        {data.users
+                          .filter((u) =>
+                            u.name.toLowerCase().includes(mentionQuery.toLowerCase())
+                          )
+                          .slice(0, 6)
+                          .map((u) => (
+                            <button
+                              key={u.id}
+                              type="button"
+                              className="mention-option"
+                              onClick={() => {
+                                const replaced = newComment.replace(
+                                  /@[^\s@]*$/,
+                                  `@${u.name} `
+                                );
+                                setNewComment(replaced);
+                                setMentionQuery(null);
+                              }}
+                            >
+                              <Avatar user={u} size="xs" />
+                              <span>{u.name}</span>
+                            </button>
+                          ))}
+                      </div>
+                    )}
+                    <form
+                      className="inline-create-form"
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!newComment.trim()) return;
+                        const text = newComment.trim();
+                        setNewComment('');
+                        setMentionQuery(null);
+                        await onCreateComment(task.id, text);
+                      }}
+                    >
+                      <input
+                        type="text"
+                        className="form-input"
+                        placeholder="Write a comment... (type @ to mention)"
+                        value={newComment}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setNewComment(val);
+                          const m = /@([^\s@]*)$/.exec(val);
+                          setMentionQuery(m ? m[1] : null);
+                        }}
+                      />
+                      <button type="submit" className="btn-primary">
+                        <Send size={13} />
+                        <span>Post</span>
+                      </button>
+                    </form>
+                  </div>
                 ) : (
                   <div className="info-banner">
                     You have View Only access on this task and cannot post comments.

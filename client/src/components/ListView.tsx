@@ -8,6 +8,7 @@ import {
   Circle,
   Clock,
   GitBranch,
+  GripVertical,
   MessageSquare,
   Plus,
   Share2,
@@ -77,6 +78,9 @@ export const ListView: React.FC<ListViewProps> = ({
   const [quickTitle, setQuickTitle] = useState('');
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
+  const [assigneePopoverTaskId, setAssigneePopoverTaskId] = useState<string | null>(null);
+  const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
 
   const groups = groupTasks(tasks, groupBy, data, activeSpaceId);
   const allStatuses = getAvailableStatuses(data, activeSpaceId);
@@ -226,14 +230,78 @@ export const ListView: React.FC<ListViewProps> = ({
                   const listObj = data.lists.find((l) => l.id === task.listId);
                   const isSelected = selectedTaskIds.includes(task.id);
                   const blocked = isTaskBlocked(task.id);
+                  const isDragTarget = dragOverTaskId === task.id && draggedTaskId !== task.id;
 
                   return (
                     <React.Fragment key={task.id}>
                       <div
-                        className={`list-row ${isSelected ? 'row-selected' : ''}`}
+                        className={`list-row ${isSelected ? 'row-selected' : ''} ${
+                          isDragTarget ? 'row-drag-over' : ''
+                        }`}
+                        draggable={editable && editingTaskId !== task.id}
+                        onDragStart={(e) => {
+                          if (!editable) return;
+                          setDraggedTaskId(task.id);
+                          e.dataTransfer.setData('text/plain', task.id);
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragOver={(e) => {
+                          if (!draggedTaskId || draggedTaskId === task.id) return;
+                          e.preventDefault();
+                          setDragOverTaskId(task.id);
+                        }}
+                        onDragLeave={() => {
+                          if (dragOverTaskId === task.id) setDragOverTaskId(null);
+                        }}
+                        onDragEnd={() => {
+                          setDraggedTaskId(null);
+                          setDragOverTaskId(null);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const srcId = e.dataTransfer.getData('text/plain') || draggedTaskId;
+                          setDraggedTaskId(null);
+                          setDragOverTaskId(null);
+                          if (!srcId || srcId === task.id) return;
+                          const srcTask = tasks.find((t) => t.id === srcId);
+                          if (!srcTask || !canEdit(data.effectivePermissions.tasks[srcTask.id])) {
+                            return;
+                          }
+                          const groupList = group.tasks.filter((t) => t.id !== srcId);
+                          const targetIdx = groupList.findIndex((t) => t.id === task.id);
+                          if (targetIdx === -1) return;
+                          const prevOrder =
+                            targetIdx > 0
+                              ? groupList[targetIdx - 1].order
+                              : groupList[targetIdx].order - 2;
+                          const nextOrder = groupList[targetIdx].order;
+                          const patch: Partial<Task> = {
+                            order: (prevOrder + nextOrder) / 2,
+                          };
+                          if (groupBy === 'status' && group.statusName && srcTask.status !== group.statusName) {
+                            patch.status = group.statusName;
+                          } else if (
+                            groupBy === 'priority' &&
+                            group.priorityValue &&
+                            srcTask.priority !== group.priorityValue
+                          ) {
+                            patch.priority = group.priorityValue;
+                          }
+                          onUpdateTask(srcTask.id, patch);
+                        }}
                         onClick={() => onSelectTask(task.id)}
                       >
                         <div className="col-name">
+                          {editable && (
+                            <span
+                              className="row-drag-handle"
+                              title="Drag to reorder"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <GripVertical size={12} />
+                            </span>
+                          )}
                           <input
                             type="checkbox"
                             className="row-checkbox"
@@ -344,8 +412,59 @@ export const ListView: React.FC<ListViewProps> = ({
                             switch (col.builtInKey) {
                               case 'assignee':
                                 return (
-                                  <div key={col.id} className="col-dyn">
-                                    <AvatarStack users={assignees} />
+                                  <div
+                                    key={col.id}
+                                    className="col-dyn col-assignee-cell"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (editable) {
+                                        setAssigneePopoverTaskId((curr) =>
+                                          curr === task.id ? null : task.id
+                                        );
+                                      }
+                                    }}
+                                  >
+                                    <div
+                                      className={editable ? 'assignee-trigger' : undefined}
+                                      title={editable ? 'Click to assign/unassign' : undefined}
+                                    >
+                                      <AvatarStack users={assignees} />
+                                    </div>
+                                    {assigneePopoverTaskId === task.id && editable && (
+                                      <div
+                                        className="inline-assignee-popover"
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
+                                        <div className="inline-popover-head">
+                                          <span>Assignees</span>
+                                          <button
+                                            type="button"
+                                            className="icon-btn-xs"
+                                            onClick={() => setAssigneePopoverTaskId(null)}
+                                          >
+                                            ×
+                                          </button>
+                                        </div>
+                                        {data.users.map((u) => {
+                                          const checked = task.assigneeIds.includes(u.id);
+                                          return (
+                                            <label key={u.id} className="inline-popover-item">
+                                              <input
+                                                type="checkbox"
+                                                checked={checked}
+                                                onChange={() => {
+                                                  const next = checked
+                                                    ? task.assigneeIds.filter((id) => id !== u.id)
+                                                    : [...task.assigneeIds, u.id];
+                                                  onUpdateTask(task.id, { assigneeIds: next });
+                                                }}
+                                              />
+                                              <span>{u.name}</span>
+                                            </label>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
                                   </div>
                                 );
                               case 'dueDate':
