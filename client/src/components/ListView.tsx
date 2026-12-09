@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertOctagon,
   Calendar,
@@ -54,6 +54,7 @@ interface ListViewProps {
   selectedTaskIds: string[];
   onToggleSelectTask: (taskId: string) => void;
   onToggleSelectGroup: (taskIds: string[], selected: boolean) => void;
+  onSaveColumns?: (columns: ColumnDef[]) => Promise<void>;
 }
 
 export const ListView: React.FC<ListViewProps> = ({
@@ -71,6 +72,7 @@ export const ListView: React.FC<ListViewProps> = ({
   selectedTaskIds,
   onToggleSelectTask,
   onToggleSelectGroup,
+  onSaveColumns,
 }) => {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [expandedTasks, setExpandedTasks] = useState<Record<string, boolean>>({});
@@ -81,6 +83,13 @@ export const ListView: React.FC<ListViewProps> = ({
   const [assigneePopoverTaskId, setAssigneePopoverTaskId] = useState<string | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
   const [dragOverTaskId, setDragOverTaskId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!assigneePopoverTaskId) return;
+    const close = () => setAssigneePopoverTaskId(null);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [assigneePopoverTaskId]);
 
   const groups = groupTasks(tasks, groupBy, data, activeSpaceId);
   const allStatuses = getAvailableStatuses(data, activeSpaceId);
@@ -375,6 +384,59 @@ export const ListView: React.FC<ListViewProps> = ({
                             </span>
                           )}
 
+                          {(() => {
+                            const wsCols = data.workspace.columns || [];
+                            const findCf = (name: string) => {
+                              const col = wsCols.find(
+                                (c) => c.kind === 'custom' && c.name.trim().toLowerCase() === name
+                              );
+                              return col ? String(task.customFields?.[col.id] || '').trim() : '';
+                            };
+                            const sheetUrl = findCf('sheet link');
+                            const mapUrl = findCf('map link');
+                            const trackerUrl = findCf('tracker sheet link');
+                            return (
+                              <>
+                                {sheetUrl && sheetUrl.startsWith('http') && (
+                                  <a
+                                    href={sheetUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="sheet-link-chip"
+                                    onClick={(e) => e.stopPropagation()}
+                                    title={sheetUrl}
+                                  >
+                                    Sheet ↗
+                                  </a>
+                                )}
+                                {mapUrl && mapUrl.startsWith('http') && (
+                                  <a
+                                    href={mapUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="sheet-link-chip"
+                                    onClick={(e) => e.stopPropagation()}
+                                    title={mapUrl}
+                                  >
+                                    Map ↗
+                                  </a>
+                                )}
+                                {trackerUrl && trackerUrl.startsWith('http') && (
+                                  <a
+                                    href={trackerUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="sheet-link-chip"
+                                    onClick={(e) => e.stopPropagation()}
+                                    title={trackerUrl}
+                                  >
+                                    Tracker ↗
+                                  </a>
+                                )}
+                              </>
+                            );
+                          })()}
+
                           {blocked && (
                             <span className="blocked-badge" title="Waiting on incomplete dependency">
                               <AlertOctagon size={10} />
@@ -547,11 +609,24 @@ export const ListView: React.FC<ListViewProps> = ({
                                           onUpdateTask(task.id, { status: e.target.value })
                                         }
                                       >
-                                        {allStatuses.map((s) => (
-                                          <option key={s.id} value={s.name}>
-                                            {s.name}
-                                          </option>
-                                        ))}
+                                        {(() => {
+                                          const rowStatuses = getAvailableStatuses(data, task.spaceId);
+                                          const hasCurrent = rowStatuses.some(
+                                            (s) => s.name.toUpperCase() === task.status.toUpperCase()
+                                          );
+                                          return (
+                                            <>
+                                              {!hasCurrent && task.status && (
+                                                <option value={task.status}>{task.status}</option>
+                                              )}
+                                              {rowStatuses.map((s) => (
+                                                <option key={s.id} value={s.name}>
+                                                  {s.name}
+                                                </option>
+                                              ))}
+                                            </>
+                                          );
+                                        })()}
                                       </select>
                                     ) : (
                                       <span
@@ -624,15 +699,62 @@ export const ListView: React.FC<ListViewProps> = ({
                                   className="inline-select"
                                   disabled={!editable}
                                   value={String(cfVal || '')}
-                                  onChange={(e) => updateCf(e.target.value)}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    if (val === '__ADD_NEW__') {
+                                      const raw = window.prompt(
+                                        `Add new option to "${col.name}":`
+                                      );
+                                      const trimmed = raw ? raw.trim() : '';
+                                      if (!trimmed) return;
+                                      const existing = (col.options || []).find(
+                                        (o) => o.toLowerCase() === trimmed.toLowerCase()
+                                      );
+                                      const chosen = existing || trimmed;
+                                      if (!existing && onSaveColumns) {
+                                        const updatedCols = (data.workspace.columns || []).map(
+                                          (c) =>
+                                            c.id === col.id
+                                              ? {
+                                                  ...c,
+                                                  options: [...(c.options || []), trimmed],
+                                                }
+                                              : c
+                                        );
+                                        void onSaveColumns(updatedCols);
+                                      }
+                                      void updateCf(chosen);
+                                      return;
+                                    }
+                                    void updateCf(val);
+                                  }}
                                 >
                                   <option value="">—</option>
+                                  {cfVal &&
+                                    !(col.options || []).includes(String(cfVal)) && (
+                                      <option value={String(cfVal)}>{String(cfVal)}</option>
+                                    )}
                                   {(col.options || []).map((opt) => (
                                     <option key={opt} value={opt}>
                                       {opt}
                                     </option>
                                   ))}
+                                  {editable && onSaveColumns && (
+                                    <option value="__ADD_NEW__">+ Add value...</option>
+                                  )}
                                 </select>
+                              ) : (col.customType === 'url' ||
+                                  (typeof cfVal === 'string' && cfVal.startsWith('http'))) &&
+                                cfVal ? (
+                                <a
+                                  href={String(cfVal)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="sheet-link-chip"
+                                  title={String(cfVal)}
+                                >
+                                  Open ↗
+                                </a>
                               ) : (
                                 <input
                                   type={

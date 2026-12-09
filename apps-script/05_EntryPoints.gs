@@ -246,6 +246,8 @@ function dispatchPostAction_(state, currentUser, action, payload) {
       return handleUpdateList_(state, currentUser, payload);
     case 'deleteList':
       return handleDeleteList_(state, currentUser, payload);
+    case 'duplicateEntity':
+      return handleDuplicateEntity_(state, currentUser, payload);
 
     case 'createTask':
       return handleCreateTask_(state, currentUser, payload);
@@ -288,6 +290,8 @@ function dispatchPostAction_(state, currentUser, action, payload) {
       return handleUpdateTeam_(state, currentUser, payload);
     case 'deleteTeam':
       return handleDeleteTeam_(state, currentUser, payload);
+    case 'importFromSheet':
+      return handleImportFromSheet_(state, currentUser, payload);
 
     case 'startTimer':
       return handleStartTimer_(state, currentUser, payload);

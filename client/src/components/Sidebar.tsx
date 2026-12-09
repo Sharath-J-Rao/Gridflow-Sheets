@@ -3,11 +3,13 @@ import {
   AlertCircle,
   ChevronDown,
   ChevronRight,
+  Copy,
   Flame,
   Folder as FolderIcon,
   Layers,
   List as ListIcon,
   Lock,
+  Pencil,
   Plus,
   Share2,
   Sun,
@@ -71,6 +73,12 @@ interface SidebarProps {
   onDeleteSpace: (spaceId: string) => void;
   onDeleteFolder: (folderId: string) => void;
   onDeleteList: (listId: string) => void;
+  onRenameSpace: (spaceId: string, name: string) => void;
+  onRenameFolder: (folderId: string, name: string) => void;
+  onRenameList: (listId: string, name: string) => void;
+  onDuplicateSpace: (spaceId: string) => void;
+  onDuplicateFolder: (folderId: string) => void;
+  onDuplicateList: (listId: string) => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -91,6 +99,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onDeleteSpace,
   onDeleteFolder,
   onDeleteList,
+  onRenameSpace,
+  onRenameFolder,
+  onRenameList,
+  onDuplicateSpace,
+  onDuplicateFolder,
+  onDuplicateList,
   mobileOpen = false,
   onCloseMobile,
 }) => {
@@ -621,6 +635,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     <>
                       <button
                         className="icon-btn-xs"
+                        title="Rename Space"
+                        onClick={() => {
+                          const next = window.prompt('Rename Space', space.name);
+                          if (next && next.trim() && next.trim() !== space.name) {
+                            onRenameSpace(space.id, next.trim());
+                          }
+                        }}
+                      >
+                        <Pencil size={11} />
+                      </button>
+                      <button
+                        className="icon-btn-xs"
+                        title="Duplicate Space"
+                        onClick={() => onDuplicateSpace(space.id)}
+                      >
+                        <Copy size={11} />
+                      </button>
+                      <button
+                        className="icon-btn-xs"
                         title="Share Space"
                         onClick={() => onOpenShare('space', space.id, space.name)}
                       >
@@ -716,6 +749,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                               <>
                                 <button
                                   className="icon-btn-xs"
+                                  title="Rename Folder"
+                                  onClick={() => {
+                                    const next = window.prompt('Rename Folder', folder.name);
+                                    if (next && next.trim() && next.trim() !== folder.name) {
+                                      onRenameFolder(folder.id, next.trim());
+                                    }
+                                  }}
+                                >
+                                  <Pencil size={11} />
+                                </button>
+                                <button
+                                  className="icon-btn-xs"
+                                  title="Duplicate Folder"
+                                  onClick={() => onDuplicateFolder(folder.id)}
+                                >
+                                  <Copy size={11} />
+                                </button>
+                                <button
+                                  className="icon-btn-xs"
                                   title="Share Folder"
                                   onClick={() =>
                                     onOpenShare('folder', folder.id, folder.name)
@@ -789,6 +841,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                                     >
                                       <button
                                         className="icon-btn-xs"
+                                        title="Rename List"
+                                        onClick={() => {
+                                          const next = window.prompt('Rename List', list.name);
+                                          if (next && next.trim() && next.trim() !== list.name) {
+                                            onRenameList(list.id, next.trim());
+                                          }
+                                        }}
+                                      >
+                                        <Pencil size={11} />
+                                      </button>
+                                      <button
+                                        className="icon-btn-xs"
+                                        title="Duplicate List"
+                                        onClick={() => onDuplicateList(list.id)}
+                                      >
+                                        <Copy size={11} />
+                                      </button>
+                                      <button
+                                        className="icon-btn-xs"
                                         title="Share List"
                                         onClick={() =>
                                           onOpenShare('list', list.id, list.name)
@@ -854,6 +925,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                             className="tree-actions"
                             onClick={(e) => e.stopPropagation()}
                           >
+                            <button
+                              className="icon-btn-xs"
+                              title="Rename List"
+                              onClick={() => {
+                                const next = window.prompt('Rename List', list.name);
+                                if (next && next.trim() && next.trim() !== list.name) {
+                                  onRenameList(list.id, next.trim());
+                                }
+                              }}
+                            >
+                              <Pencil size={11} />
+                            </button>
+                            <button
+                              className="icon-btn-xs"
+                              title="Duplicate List"
+                              onClick={() => onDuplicateList(list.id)}
+                            >
+                              <Copy size={11} />
+                            </button>
                             <button
                               className="icon-btn-xs"
                               title="Share List"

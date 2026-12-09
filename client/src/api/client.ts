@@ -248,6 +248,14 @@ export const api = {
     await callAction('deleteSpace', userId, { id: spaceId });
   },
 
+  async duplicateEntity(
+    userId: string,
+    entityType: 'space' | 'folder' | 'list',
+    id: string
+  ): Promise<unknown> {
+    return callAction('duplicateEntity', userId, { entityType, id });
+  },
+
   // Folders
   async createFolder(
     userId: string,
@@ -380,6 +388,13 @@ export const api = {
 
   async deleteTeam(userId: string, teamId: string): Promise<void> {
     await callAction('deleteTeam', userId, { id: teamId });
+  },
+
+  async importFromSheet(
+    userId: string,
+    payload: { spreadsheetUrlOrId: string; sheetName?: string; targetListId: string }
+  ): Promise<{ importedCount: number }> {
+    return callAction('importFromSheet', userId, payload);
   },
 
   // Permissions

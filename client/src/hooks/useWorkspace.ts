@@ -20,7 +20,7 @@ import { api, getDirectConnectionConfig, isAppsScriptHost } from '../api/client'
 import { safeStorage } from '../utils/storage';
 
 const USER_STORAGE_KEY = 'gridflow_active_user_id_v1';
-const BOOTSTRAP_CACHE_KEY = 'gridflow_bootstrap_cache_v2';
+const BOOTSTRAP_CACHE_KEY = 'gridflow_bootstrap_cache_v3';
 const LEGACY_CACHE_PREFIXES = ['gridflow_bootstrap_cache_', 'taskflow_'];
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
@@ -1101,6 +1101,37 @@ export function useWorkspace() {
         'Space deleted'
       ),
 
+    renameSpace: (spaceId: string, name: string) =>
+      runOptimistic(
+        (prev) => ({
+          ...prev,
+          spaces: prev.spaces.map((s) => (s.id === spaceId ? { ...s, name } : s)),
+        }),
+        async () => {
+          const realId = await resolveEntityId(spaceId);
+          await api.updateSpace(uid, realId, { name });
+        },
+        'Space renamed'
+      ),
+
+    duplicateSpace: (spaceId: string) =>
+      runMutation(async () => {
+        const realId = await resolveEntityId(spaceId);
+        await api.duplicateEntity(uid, 'space', realId);
+      }, 'Space duplicated'),
+
+    duplicateFolder: (folderId: string) =>
+      runMutation(async () => {
+        const realId = await resolveEntityId(folderId);
+        await api.duplicateEntity(uid, 'folder', realId);
+      }, 'Folder duplicated'),
+
+    duplicateList: (listId: string) =>
+      runMutation(async () => {
+        const realId = await resolveEntityId(listId);
+        await api.duplicateEntity(uid, 'list', realId);
+      }, 'List duplicated'),
+
     createFolder: (payload: { spaceId: string; name: string; isPrivate: boolean }) =>
       runMutation(async () => {
         await api.createFolder(uid, payload);
@@ -1127,6 +1158,19 @@ export function useWorkspace() {
           await api.deleteFolder(uid, realId);
         },
         'Folder deleted'
+      ),
+
+    renameFolder: (folderId: string, name: string) =>
+      runOptimistic(
+        (prev) => ({
+          ...prev,
+          folders: prev.folders.map((f) => (f.id === folderId ? { ...f, name } : f)),
+        }),
+        async () => {
+          const realId = await resolveEntityId(folderId);
+          await api.updateFolder(uid, realId, { name });
+        },
+        'Folder renamed'
       ),
 
     createList: (payload: {
@@ -1162,6 +1206,19 @@ export function useWorkspace() {
         'List deleted'
       ),
 
+    renameList: (listId: string, name: string) =>
+      runOptimistic(
+        (prev) => ({
+          ...prev,
+          lists: prev.lists.map((l) => (l.id === listId ? { ...l, name } : l)),
+        }),
+        async () => {
+          const realId = await resolveEntityId(listId);
+          await api.updateList(uid, realId, { name });
+        },
+        'List renamed'
+      ),
+
     createUser: (payload: { name: string; email: string; workspaceRole: WorkspaceRole }) =>
       runMutation(async () => {
         await api.createUser(uid, payload);
@@ -1190,6 +1247,17 @@ export function useWorkspace() {
       runMutation(async () => {
         await api.deleteTeam(uid, teamId);
       }, 'Team deleted'),
+
+    importFromSheet: async (payload: {
+      spreadsheetUrlOrId: string;
+      sheetName?: string;
+      targetListId: string;
+    }) => {
+      const res = await api.importFromSheet(uid, payload);
+      await loadBootstrap(undefined, true);
+      showToast(`Imported ${res.importedCount} tasks`);
+      return res;
+    },
   };
 
   return {

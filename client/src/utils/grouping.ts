@@ -25,15 +25,17 @@ export function getAvailableStatuses(data: BootstrapPayload, spaceId?: string): 
     }
   }
   const seen = new Map<string, StatusDef>();
-  for (const st of DEFAULT_STATUSES) {
-    seen.set(st.name.toUpperCase(), st);
-  }
   for (const sp of data.spaces) {
     for (const st of sp.statuses || []) {
       const key = st.name.toUpperCase();
       if (!seen.has(key)) {
         seen.set(key, st);
       }
+    }
+  }
+  if (seen.size === 0) {
+    for (const st of DEFAULT_STATUSES) {
+      seen.set(st.name.toUpperCase(), st);
     }
   }
   return Array.from(seen.values()).sort((a, b) => a.order - b.order);

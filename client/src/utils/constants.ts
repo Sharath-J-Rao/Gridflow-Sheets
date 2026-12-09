@@ -40,7 +40,13 @@ export function formatShortDate(dateStr: string | null): string {
 
 export function isOverdue(dateStr: string | null, statusName: string): boolean {
   if (!dateStr) return false;
-  if (statusName.toUpperCase() === 'COMPLETE' || statusName.toUpperCase() === 'DONE') {
+  const upper = statusName.toUpperCase();
+  if (
+    upper === 'COMPLETE' ||
+    upper === 'DONE' ||
+    upper === 'FINISHED' ||
+    upper === 'CLOSED'
+  ) {
     return false;
   }
   const due = new Date(dateStr);

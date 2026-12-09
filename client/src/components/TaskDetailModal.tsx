@@ -527,26 +527,63 @@ export const TaskDetailModal: React.FC<TaskDetailModalProps> = ({
                               })
                             }
                           />
-                        ) : col.customType === 'select' && col.options?.length ? (
+                        ) : col.customType === 'select' ? (
                           <select
                             className="form-input"
                             disabled={!editable}
                             value={strVal}
-                            onChange={(e) =>
-                              onUpdateTask(task.id, {
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              if (nextVal === '__ADD_NEW__') {
+                                const raw = window.prompt(
+                                  `Add new option to "${col.name}":`
+                                );
+                                const trimmed = raw ? raw.trim() : '';
+                                if (!trimmed) return;
+                                const existing = (col.options || []).find(
+                                  (o) => o.toLowerCase() === trimmed.toLowerCase()
+                                );
+                                const chosen = existing || trimmed;
+                                if (!existing) {
+                                  const updatedCols = (data.workspace.columns || []).map(
+                                    (c) =>
+                                      c.id === col.id
+                                        ? {
+                                            ...c,
+                                            options: [...(c.options || []), trimmed],
+                                          }
+                                        : c
+                                  );
+                                  void onSaveColumns(updatedCols);
+                                }
+                                void onUpdateTask(task.id, {
+                                  customFields: {
+                                    ...(task.customFields || {}),
+                                    [col.id]: chosen,
+                                  },
+                                });
+                                return;
+                              }
+                              void onUpdateTask(task.id, {
                                 customFields: {
                                   ...(task.customFields || {}),
-                                  [col.id]: e.target.value,
+                                  [col.id]: nextVal,
                                 },
-                              })
-                            }
+                              });
+                            }}
                           >
                             <option value="">—</option>
-                            {col.options.map((opt) => (
+                            {strVal && !(col.options || []).includes(strVal) && (
+                              <option value={strVal}>{strVal}</option>
+                            )}
+                            {(col.options || []).map((opt) => (
                               <option key={opt} value={opt}>
                                 {opt}
                               </option>
                             ))}
+                            {editable && (
+                              <option value="__ADD_NEW__">+ Add value...</option>
+                            )}
                           </select>
                         ) : (
                           <input

@@ -135,6 +135,7 @@ function loadStateForAction_(action) {
     action === 'createTask' || action === 'updateTask' || action === 'deleteTask' ||
     action === 'batchUpdateTasks' || action === 'batchDeleteTasks' ||
     action === 'updateSpace' || action === 'deleteSpace' || action === 'deleteFolder' || action === 'deleteList' ||
+    action === 'duplicateEntity' ||
     action === 'createSubtask' || action === 'createChecklist' || action === 'createComment' ||
     action === 'startTimer' || action === 'logTime' ||
     action === 'addAttachment' || action === 'uploadAttachment' ||
@@ -142,11 +143,11 @@ function loadStateForAction_(action) {
   ) {
     core.tasks = readTable_(ss, 'Tasks');
   }
-  if (action === 'updateSubtask' || action === 'deleteSubtask' || action === 'deleteTask' || action === 'batchDeleteTasks' || action === 'deleteList' || action === 'deleteFolder' || action === 'deleteSpace') {
+  if (action === 'updateSubtask' || action === 'deleteSubtask' || action === 'deleteTask' || action === 'batchDeleteTasks' || action === 'deleteList' || action === 'deleteFolder' || action === 'deleteSpace' || action === 'duplicateEntity') {
     core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
     core.subtasks = readTable_(ss, 'Subtasks');
   }
-  if (action === 'updateChecklist' || action === 'deleteChecklist' || action === 'deleteTask' || action === 'batchDeleteTasks') {
+  if (action === 'updateChecklist' || action === 'deleteChecklist' || action === 'deleteTask' || action === 'batchDeleteTasks' || action === 'duplicateEntity') {
     core.tasks = core.tasks.length ? core.tasks : readTable_(ss, 'Tasks');
     core.checklists = readTable_(ss, 'Checklists');
   }

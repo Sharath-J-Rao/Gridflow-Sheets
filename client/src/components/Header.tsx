@@ -8,6 +8,7 @@ import {
   Command,
   Database,
   Download,
+  FileSpreadsheet,
   Kanban,
   List as ListIcon,
   Loader2,
@@ -66,6 +67,7 @@ interface HeaderProps {
   isRefreshing: boolean;
   onOpenCommandPalette: () => void;
   onExportCsv: () => void;
+  onOpenImportSheet: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -93,6 +95,7 @@ export const Header: React.FC<HeaderProps> = ({
   isRefreshing,
   onOpenCommandPalette,
   onExportCsv,
+  onOpenImportSheet,
 }) => {
   const notifKey = `gridflow_notif_seen_${data.currentUser.id}`;
   const [notifOpen, setNotifOpen] = useState(false);
@@ -103,6 +106,13 @@ export const Header: React.FC<HeaderProps> = ({
   useEffect(() => {
     setNotifSeenAt(safeStorage.getItem(notifKey) || '');
   }, [notifKey]);
+
+  useEffect(() => {
+    if (!notifOpen) return;
+    const close = () => setNotifOpen(false);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [notifOpen]);
 
   const notifications = React.useMemo(() => {
     const me = data.currentUser;
@@ -309,7 +319,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           {/* Mentions & Assignments Bell */}
-          <div className="notif-wrap">
+          <div className="notif-wrap" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               className="btn-ghost-sm notif-btn"
@@ -539,6 +549,18 @@ export const Header: React.FC<HeaderProps> = ({
             <Download size={13} />
             <span>Export CSV</span>
           </button>
+
+          {canCreateTaskInView && (
+            <button
+              type="button"
+              className="btn-ghost-sm"
+              onClick={onOpenImportSheet}
+              title="Import tasks from another Google Sheet"
+            >
+              <FileSpreadsheet size={13} />
+              <span>Import Sheet</span>
+            </button>
+          )}
 
           <div className="quick-filter-chips" role="group" aria-label="Quick filters">
             {(

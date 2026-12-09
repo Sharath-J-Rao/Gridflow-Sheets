@@ -27,6 +27,7 @@ import { StatusManagerModal } from './components/StatusManagerModal';
 import { ColumnsModal } from './components/ColumnsModal';
 import { TimesheetModal } from './components/TimesheetModal';
 import { CommandPalette } from './components/CommandPalette';
+import { ImportSheetModal } from './components/ImportSheetModal';
 
 const THEME_STORAGE_KEY = 'gridflow_theme';
 
@@ -84,6 +85,7 @@ export const App: React.FC = () => {
   const [columnsModalOpen, setColumnsModalOpen] = useState(false);
   const [timesheetOpen, setTimesheetOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [importSheetOpen, setImportSheetOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [createModal, setCreateModal] = useState<CreateModalKind | null>(null);
@@ -372,6 +374,12 @@ export const App: React.FC = () => {
           }
           actions.deleteList(listId);
         }}
+        onRenameSpace={(spaceId, name) => actions.renameSpace(spaceId, name)}
+        onRenameFolder={(folderId, name) => actions.renameFolder(folderId, name)}
+        onRenameList={(listId, name) => actions.renameList(listId, name)}
+        onDuplicateSpace={(spaceId) => actions.duplicateSpace(spaceId)}
+        onDuplicateFolder={(folderId) => actions.duplicateFolder(folderId)}
+        onDuplicateList={(listId) => actions.duplicateList(listId)}
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
@@ -409,6 +417,7 @@ export const App: React.FC = () => {
           isRefreshing={isRefreshing}
           onOpenCommandPalette={() => setCommandPaletteOpen(true)}
           onExportCsv={() => exportTasksToCsv(filteredTasks, data)}
+          onOpenImportSheet={() => setImportSheetOpen(true)}
         />
 
         <main className="workspace-content">
@@ -449,6 +458,9 @@ export const App: React.FC = () => {
                     ? Array.from(new Set([...prev, ...groupIds]))
                     : prev.filter((id) => !groupIds.includes(id))
                 )
+              }
+              onSaveColumns={(columns: ColumnDef[]) =>
+                actions.saveColumns(columns, 'Dropdown options updated')
               }
             />
           ) : (
@@ -729,6 +741,15 @@ export const App: React.FC = () => {
             Clear
           </button>
         </div>
+      )}
+
+      {importSheetOpen && (
+        <ImportSheetModal
+          data={data}
+          defaultListId={defaultListId}
+          onClose={() => setImportSheetOpen(false)}
+          onImport={actions.importFromSheet}
+        />
       )}
 
       {commandPaletteOpen && (

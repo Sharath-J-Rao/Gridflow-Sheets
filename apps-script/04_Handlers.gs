@@ -303,6 +303,166 @@ function handleDeleteList_(state, currentUser, payload) {
   return { deletedId: list.id };
 }
 
+function handleDuplicateEntity_(state, currentUser, payload) {
+  if (currentUser.workspaceRole === 'guest') {
+    throw createHttpError_('Forbidden: Guests cannot duplicate containers', 403);
+  }
+  var entityType = String(payload.entityType || '').trim();
+  var entityId = String(payload.id || '').trim();
+  if (!entityType || !entityId) {
+    throw createHttpError_('entityType and id are required', 400);
+  }
+
+  function cloneTaskIntoList_(srcTask, targetSpaceId, targetFolderId, targetListId) {
+    var newTaskId = 'task-' + Utilities.getUuid().slice(0, 8);
+    var clonedTask = {
+      id: newTaskId,
+      listId: targetListId,
+      spaceId: targetSpaceId,
+      folderId: targetFolderId,
+      title: srcTask.title,
+      description: srcTask.description || '',
+      status: srcTask.status,
+      priority: srcTask.priority || 'normal',
+      assigneeIds: Array.isArray(srcTask.assigneeIds) ? srcTask.assigneeIds.slice() : [],
+      dueDate: srcTask.dueDate || null,
+      startDate: srcTask.startDate || null,
+      timeEstimateMinutes: srcTask.timeEstimateMinutes || 0,
+      tags: Array.isArray(srcTask.tags) ? srcTask.tags.slice() : [],
+      customFields: srcTask.customFields && typeof srcTask.customFields === 'object'
+        ? JSON.parse(JSON.stringify(srcTask.customFields))
+        : {},
+      creatorId: currentUser.id,
+      order: srcTask.order || 0,
+      createdAt: nowIso_(),
+      updatedAt: nowIso_()
+    };
+    appendRowObj_('Tasks', clonedTask);
+
+    for (var s = 0; s < state.subtasks.length; s++) {
+      var st = state.subtasks[s];
+      if (st.taskId !== srcTask.id) continue;
+      appendRowObj_('Subtasks', {
+        id: 'sub-' + Utilities.getUuid().slice(0, 8),
+        taskId: newTaskId,
+        title: st.title,
+        completed: Boolean(st.completed),
+        assigneeId: st.assigneeId || null,
+        dueDate: st.dueDate || null,
+        order: st.order || 0
+      });
+    }
+    for (var c = 0; c < state.checklists.length; c++) {
+      var ch = state.checklists[c];
+      if (ch.taskId !== srcTask.id) continue;
+      appendRowObj_('Checklists', {
+        id: 'chk-' + Utilities.getUuid().slice(0, 8),
+        taskId: newTaskId,
+        title: ch.title,
+        completed: Boolean(ch.completed),
+        order: ch.order || 0
+      });
+    }
+  }
+
+  function cloneListIntoTarget_(srcList, targetSpaceId, targetFolderId, copyName) {
+    var newList = {
+      id: 'list-' + Utilities.getUuid().slice(0, 8),
+      spaceId: targetSpaceId,
+      folderId: targetFolderId,
+      name: copyName || (srcList.name + ' (Copy)'),
+      description: srcList.description || '',
+      isPrivate: Boolean(srcList.isPrivate),
+      ownerId: currentUser.id,
+      order: state.lists.length,
+      createdAt: nowIso_()
+    };
+    appendRowObj_('Lists', newList);
+    for (var t = 0; t < state.tasks.length; t++) {
+      if (state.tasks[t].listId === srcList.id) {
+        cloneTaskIntoList_(state.tasks[t], targetSpaceId, targetFolderId, newList.id);
+      }
+    }
+    return newList;
+  }
+
+  if (entityType === 'list') {
+    var srcList = findById_(state.lists, entityId);
+    if (!srcList) throw createHttpError_('List not found', 404);
+    requireAccess_(state, currentUser, 'list', srcList.id, 'edit', 'duplicating list');
+    var duplicatedList = cloneListIntoTarget_(srcList, srcList.spaceId, srcList.folderId, srcList.name + ' (Copy)');
+    return { list: duplicatedList };
+  }
+
+  if (entityType === 'folder') {
+    var srcFolder = findById_(state.folders, entityId);
+    if (!srcFolder) throw createHttpError_('Folder not found', 404);
+    requireAccess_(state, currentUser, 'folder', srcFolder.id, 'edit', 'duplicating folder');
+    var newFolder = {
+      id: 'folder-' + Utilities.getUuid().slice(0, 8),
+      spaceId: srcFolder.spaceId,
+      name: srcFolder.name + ' (Copy)',
+      isPrivate: Boolean(srcFolder.isPrivate),
+      ownerId: currentUser.id,
+      order: state.folders.length,
+      createdAt: nowIso_()
+    };
+    appendRowObj_('Folders', newFolder);
+    for (var fl = 0; fl < state.lists.length; fl++) {
+      if (state.lists[fl].folderId === srcFolder.id) {
+        cloneListIntoTarget_(state.lists[fl], srcFolder.spaceId, newFolder.id, state.lists[fl].name);
+      }
+    }
+    return { folder: newFolder };
+  }
+
+  if (entityType === 'space') {
+    var srcSpace = findById_(state.spaces, entityId);
+    if (!srcSpace) throw createHttpError_('Space not found', 404);
+    requireAccess_(state, currentUser, 'space', srcSpace.id, 'edit', 'duplicating space');
+    var newSpace = {
+      id: 'space-' + Utilities.getUuid().slice(0, 8),
+      workspaceId: srcSpace.workspaceId,
+      name: srcSpace.name + ' (Copy)',
+      color: srcSpace.color || '#7B68EE',
+      icon: srcSpace.icon || 'folder',
+      isPrivate: Boolean(srcSpace.isPrivate),
+      ownerId: currentUser.id,
+      statuses: Array.isArray(srcSpace.statuses) ? JSON.parse(JSON.stringify(srcSpace.statuses)) : DEFAULT_STATUSES,
+      order: state.spaces.length,
+      createdAt: nowIso_()
+    };
+    appendRowObj_('Spaces', newSpace);
+
+    var folderIdMap = {};
+    for (var f = 0; f < state.folders.length; f++) {
+      var sf = state.folders[f];
+      if (sf.spaceId !== srcSpace.id) continue;
+      var clonedFolder = {
+        id: 'folder-' + Utilities.getUuid().slice(0, 8),
+        spaceId: newSpace.id,
+        name: sf.name,
+        isPrivate: Boolean(sf.isPrivate),
+        ownerId: currentUser.id,
+        order: sf.order || 0,
+        createdAt: nowIso_()
+      };
+      appendRowObj_('Folders', clonedFolder);
+      folderIdMap[sf.id] = clonedFolder.id;
+    }
+
+    for (var l = 0; l < state.lists.length; l++) {
+      var sl = state.lists[l];
+      if (sl.spaceId !== srcSpace.id) continue;
+      var mappedFolderId = sl.folderId ? (folderIdMap[sl.folderId] || null) : null;
+      cloneListIntoTarget_(sl, newSpace.id, mappedFolderId, sl.name);
+    }
+    return { space: newSpace };
+  }
+
+  throw createHttpError_('Unsupported entityType: ' + entityType, 400);
+}
+
 function handleCreateTask_(state, currentUser, payload) {
   var list = findById_(state.lists, payload.listId);
   if (!list) throw createHttpError_('List not found', 404);
@@ -310,6 +470,11 @@ function handleCreateTask_(state, currentUser, payload) {
 
   var title = String(payload.title || '').trim();
   if (!title) throw createHttpError_('Task title is required', 400);
+
+  var space = findById_(state.spaces, list.spaceId);
+  var defaultStatus = (space && Array.isArray(space.statuses) && space.statuses.length > 0)
+    ? space.statuses[0].name
+    : 'TO DO';
 
   var now = nowIso_();
   var task = {
@@ -319,7 +484,7 @@ function handleCreateTask_(state, currentUser, payload) {
     folderId: list.folderId,
     title: title,
     description: payload.description || '',
-    status: payload.status || 'TO DO',
+    status: payload.status || defaultStatus,
     priority: payload.priority || 'normal',
     assigneeIds: Array.isArray(payload.assigneeIds) ? payload.assigneeIds : [],
     creatorId: currentUser.id,
@@ -723,6 +888,151 @@ function handleDeleteTeam_(state, currentUser, payload) {
   deleteRowsWhere_('Teams', function (t) { return t.id === team.id; });
   deleteRowsWhere_('Permissions', function (p) { return p.teamId === team.id; });
   return { deletedId: team.id };
+}
+
+function handleImportFromSheet_(state, currentUser, payload) {
+  var rawUrlOrId = String(payload.spreadsheetUrlOrId || '').trim();
+  var targetListId = String(payload.targetListId || '').trim();
+  var tabName = String(payload.sheetName || '').trim();
+
+  if (!rawUrlOrId) throw createHttpError_('Spreadsheet URL or ID is required', 400);
+  if (!targetListId) throw createHttpError_('Target List is required', 400);
+
+  var targetList = findById_(state.lists, targetListId);
+  if (!targetList) throw createHttpError_('Target List not found', 404);
+  requireAccess_(state, currentUser, 'list', targetList.id, 'edit', 'importing tasks');
+
+  var idMatch = /\/d\/([a-zA-Z0-9-_]+)/.exec(rawUrlOrId);
+  var srcId = idMatch ? idMatch[1] : rawUrlOrId;
+
+  var srcSs;
+  try {
+    srcSs = SpreadsheetApp.openById(srcId);
+  } catch (err) {
+    throw createHttpError_('Unable to open Google Sheet. Make sure you have access to it.', 403);
+  }
+
+  var srcSheet = tabName ? srcSs.getSheetByName(tabName) : srcSs.getSheets()[0];
+  if (!srcSheet) throw createHttpError_('Sheet tab not found: ' + tabName, 404);
+
+  var values = srcSheet.getDataRange().getValues();
+  if (!values || values.length <= 1) {
+    return { importedCount: 0 };
+  }
+
+  var headers = values[0].map(function (h) { return String(h || '').trim(); });
+  var lowerHeaders = headers.map(function (h) { return h.toLowerCase(); });
+
+  var ws = (state.workspaces && state.workspaces[0]) || {};
+  var wsCols = Array.isArray(ws.columns) ? ws.columns : [];
+  var customColByName = {};
+  for (var c = 0; c < wsCols.length; c++) {
+    if (wsCols[c].kind === 'custom' && wsCols[c].name) {
+      customColByName[String(wsCols[c].name).toLowerCase()] = wsCols[c].id;
+    }
+  }
+
+  var userByNameOrEmail = {};
+  for (var u = 0; u < state.users.length; u++) {
+    var usr = state.users[u];
+    if (usr.email) userByNameOrEmail[usr.email.toLowerCase()] = usr.id;
+    if (usr.name) userByNameOrEmail[usr.name.toLowerCase()] = usr.id;
+  }
+
+  var now = nowIso_();
+  var baseOrder = state.tasks.length;
+  var importedCount = 0;
+
+  for (var r = 1; r < values.length; r++) {
+    var row = values[r];
+    var hasAny = false;
+    for (var k = 0; k < row.length; k++) {
+      if (row[k] !== '' && row[k] !== null && row[k] !== undefined) {
+        hasAny = true;
+        break;
+      }
+    }
+    if (!hasAny) continue;
+
+    var targetSpace = findById_(state.spaces, targetList.spaceId);
+    var defaultImpStatus = (targetSpace && Array.isArray(targetSpace.statuses) && targetSpace.statuses.length > 0)
+      ? targetSpace.statuses[0].name
+      : 'TO DO';
+
+    var title = '';
+    var status = defaultImpStatus;
+    var priority = 'normal';
+    var dueDate = null;
+    var description = '';
+    var assigneeIds = [];
+    var customFields = {};
+
+    for (var colIdx = 0; colIdx < headers.length; colIdx++) {
+      var hLower = lowerHeaders[colIdx];
+      var cellVal = row[colIdx];
+      if (cellVal instanceof Date) {
+        cellVal = Utilities.formatDate(cellVal, 'UTC', 'yyyy-MM-dd');
+      }
+      var strVal = (cellVal === null || cellVal === undefined) ? '' : String(cellVal).trim();
+      if (!strVal || strVal === '-') continue;
+
+      if (!title && (hLower === 'title' || hLower === 'task' || hLower === 'task name' || hLower === 'name' || hLower === 'form name' || hLower === 'project' || hLower === 'subject')) {
+        title = strVal;
+      } else if (hLower === 'status' || hLower === 'project status' || hLower === 'state') {
+        status = strVal;
+      } else if (hLower === 'priority') {
+        var pLower = strVal.toLowerCase();
+        if (['urgent', 'high', 'normal', 'low', 'none'].indexOf(pLower) !== -1) {
+          priority = pLower;
+        }
+      } else if (hLower === 'due date' || hLower === 'duedate' || hLower === 'deadline') {
+        dueDate = strVal.slice(0, 10);
+      } else if (hLower === 'description' || hLower === 'notes' || hLower === 'comments') {
+        description = description ? (description + '\n' + strVal) : strVal;
+      } else if (hLower === 'assignee' || hLower === 'assignees' || hLower === 'owner') {
+        var parts = strVal.split(',');
+        for (var p = 0; p < parts.length; p++) {
+          var key = parts[p].trim().toLowerCase();
+          if (userByNameOrEmail[key] && assigneeIds.indexOf(userByNameOrEmail[key]) === -1) {
+            assigneeIds.push(userByNameOrEmail[key]);
+          }
+        }
+      }
+
+      if (customColByName[hLower]) {
+        customFields[customColByName[hLower]] = strVal;
+      }
+    }
+
+    if (!title) {
+      title = String(row[0] || '').trim() || ('Imported Task ' + r);
+    }
+
+    var task = {
+      id: 'task-' + Utilities.getUuid().slice(0, 8),
+      listId: targetList.id,
+      spaceId: targetList.spaceId,
+      folderId: targetList.folderId || null,
+      title: title,
+      description: description,
+      status: status,
+      priority: priority,
+      assigneeIds: assigneeIds,
+      creatorId: currentUser.id,
+      dueDate: dueDate,
+      startDate: null,
+      tags: [],
+      customFields: customFields,
+      timeEstimateMinutes: null,
+      order: baseOrder + importedCount,
+      createdAt: now,
+      updatedAt: now
+    };
+    appendRowObj_('Tasks', task);
+    importedCount++;
+  }
+
+  return { importedCount: importedCount };
 }
 
 function handleDeletePermission_(state, currentUser, payload) {

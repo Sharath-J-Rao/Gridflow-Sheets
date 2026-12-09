@@ -179,9 +179,54 @@ export const ColumnsModal: React.FC<ColumnsModalProps> = ({
                     )
                   }
                 />
-                <span className="col-type-pill">
-                  {col.kind === 'builtin' ? 'Built-in' : col.customType || 'text'}
-                </span>
+                {col.kind === 'builtin' ? (
+                  <span className="col-type-pill">Built-in</span>
+                ) : (
+                  <>
+                    <select
+                      className="filter-select"
+                      style={{ width: 110 }}
+                      disabled={!canManage}
+                      value={col.customType || 'text'}
+                      onChange={(e) => {
+                        const nextType = e.target.value as CustomColumnType;
+                        setColumns((prev) =>
+                          prev.map((x) =>
+                            x.id === col.id ? { ...x, customType: nextType } : x
+                          )
+                        );
+                      }}
+                    >
+                      <option value="text">Text</option>
+                      <option value="number">Number</option>
+                      <option value="select">Dropdown</option>
+                      <option value="date">Date</option>
+                      <option value="checkbox">Checkbox</option>
+                      <option value="url">URL</option>
+                    </select>
+                    {col.customType === 'select' && (
+                      <input
+                        type="text"
+                        className="form-input"
+                        style={{ minWidth: 150 }}
+                        disabled={!canManage}
+                        placeholder="Options (comma separated)"
+                        value={(col.options || []).join(', ')}
+                        onChange={(e) => {
+                          const opts = e.target.value
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean);
+                          setColumns((prev) =>
+                            prev.map((x) =>
+                              x.id === col.id ? { ...x, options: opts } : x
+                            )
+                          );
+                        }}
+                      />
+                    )}
+                  </>
+                )}
                 <button
                   type="button"
                   className="icon-btn-xs"

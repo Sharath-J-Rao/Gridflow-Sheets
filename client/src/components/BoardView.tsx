@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertOctagon,
   Calendar,
@@ -90,6 +90,13 @@ export const BoardView: React.FC<BoardViewProps> = ({
   const [quickTitle, setQuickTitle] = useState('');
   const [cardFieldsOpen, setCardFieldsOpen] = useState(false);
   const [cardFields, setCardFields] = useState<BoardCardFields>(loadCardFields);
+
+  useEffect(() => {
+    if (!cardFieldsOpen) return;
+    const close = () => setCardFieldsOpen(false);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [cardFieldsOpen]);
 
   const toggleCardField = (key: keyof BoardCardFields) => {
     setCardFields((prev) => {
@@ -186,7 +193,7 @@ export const BoardView: React.FC<BoardViewProps> = ({
   return (
     <div className="board-view">
       <div className="board-toolbar">
-        <div className="board-card-fields-wrap">
+        <div className="board-card-fields-wrap" onClick={(e) => e.stopPropagation()}>
           <button
             type="button"
             className="btn-ghost-sm"
